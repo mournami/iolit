@@ -53,6 +53,343 @@ For a signed build set `APPLE_SIGNING_IDENTITY` for Tauri and
 `ZAPRET_INSTALLER_IDENTITY` for the helper package. Signing/notarization must use
 the publisher's real Apple Developer account. No signing secrets are stored here.
 
+## Linux service build (x86_64)
+
+### Development checkpoint: 2026-11-25
+
+Validated locally on EndeavourOS with KDE/NVIDIA: static x86_64 service and CLI,
+22 translated nfqws profiles, packet-engine lifecycle and crash recovery,
+systemd installation and upgrade, user-domain reload, Doctor, reports, and the
+GTK desktop client. The tester confirmed Discord and SoundCloud working and
+the frameless GUI with a single scrollbar. Explicit X11/Wayland acceptance is
+tracked below; the desktop binary still depends on compatible system libraries.
+
+YouTube video playback remains unresolved on this test network. With the tested
+composite, TLS to the homepage and redirector succeeds while a GoogleVideo
+media node times out during TLS. Homepage checks and automatic selection do
+not establish media playback. Strategy effectiveness on other networks still
+needs testing. Service packet/modification/error counters are placeholders;
+use the queue and nftables diagnostics for actual traffic evidence.
+
+This checkpoint keeps the previously exercised packet path. Post-NAT capture,
+conntrack exemptions for generated packets, and selection against a media node
+are deferred until their native packet-path tests are verified. Other pending
+work includes native OpenRC/runit acceptance, the distribution matrix, aarch64,
+and Linux strategy/application update channels.
+
+### Build and validation
+
+On x86_64 Linux, install the Rust standard library for `x86_64-unknown-linux-musl`,
+a musl C compiler (`musl-gcc`), and GNU binutils. From the repository root run:
+
+```sh
+cargo test --locked -p zapret-core -p zapretd -p zbuild -p iolitctl
+sh scripts/build_linux.sh
+```
+
+If the Rust musl target is installed and Clang is available, the release
+archive can also be built using Rust's bundled linker. With that Rust toolchain
+selected in `PATH`, run the following from the repository root:
+
+```sh
+host=$(rustc -vV | sed -n 's/^host: //p')
+CC_x86_64_unknown_linux_musl=clang \
+CFLAGS_x86_64_unknown_linux_musl='-ffreestanding -nostdlibinc -DRING_CORE_NOSTDLIBINC=1' \
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld" \
+sh scripts/build_linux.sh
+```
+
+The script produces `outputs/iolit-linux-x86_64-development.tar.gz` and checks
+that the service and CLI have no ELF interpreter or shared library dependencies. CI
+extracts this archive on Ubuntu and checks the service over its Unix socket.
+The archive includes the pinned catalog, referenced domain lists and fake payloads.
+The catalog keeps the shared compiler representation. The Linux adapter extracts
+TCP/UDP capture ports and resolves the final nfqws arguments at launch. Unknown
+options mark a strategy unavailable during runtime preparation. Packet processing uses queue 200 and fwmark 0x40000000. The service creates
+its own `inet iolit` table and removes it on disable and normal shutdown.
+
+To check the archive locally on Linux with user namespaces enabled, install
+`socat` and `jq`, then run as your regular user:
+
+```sh
+tar -xzf outputs/iolit-linux-x86_64-development.tar.gz -C outputs
+sh scripts/check_linux_service.sh outputs/iolit
+```
+
+The check starts the service with private network, mount and PID namespaces.
+It queries the root-only socket, then sends SIGTERM and checks socket cleanup. CI also checks access through the iolit group.
+
+Fetch the x86_64 test engine from the upstream v72.13 release with:
+
+```sh
+sh scripts/fetch_linux_engine.sh
+```
+
+The script verifies the release archive's SHA-256 before extracting `work/nfqws`.
+The upstream Git source snapshot contains source code. Prebuilt Linux engines
+are distributed in release archives.
+
+To prepare and optionally validate the Linux runtime with that binary:
+
+```sh
+cargo run --locked -p zbuild -- prepare-linux --out work/linux-runtime --nfqws work/nfqws
+```
+
+Use a fresh output directory. The optional engine runs with `--dry-run` for every
+translated profile. The static development archive includes upstream nfqws v72.13 and the
+experimental nftables adapter. A Linux bundle can be prepared with `--out resources/runtime/linux`, then packaged
+and signed through the existing key configuration:
+
+```sh
+cargo run --locked -p zbuild -- bundle-linux --version 2026.11.24.1 --flowseal 1.10.4
+cargo run --locked -p zbuild -- sign --manifest work/bundle-linux/manifest.unsigned.json --out work/bundle-linux/manifest.json
+```
+
+The signing command reads `ZAPRET_BUNDLE_SIGNING_KEY`. Linux archives use
+`bundle-linux-<version>.tar.gz`. Publishing and automatic Linux bundle updates
+are pending their separate release channel.
+
+The packet-engine lifecycle check requires root and runs in a private network,
+mount and PID namespace:
+
+```sh
+sudo sh scripts/check_linux_engine.sh outputs/iolit
+```
+
+It enables the engine, checks the table and running state, updates a user domain,
+disables and re-enables the engine, then stops the service. A separate nftables
+table is checked throughout. A pre-existing `inet iolit` table causes enable to
+fail. The adapter removes only the table it created during that process.
+A root-owned generation record and an nftables table comment allow the next
+service process to recover after SIGKILL. Recovery matches the engine executable
+by device/inode and its generation-specific pidfile argument, then signals it
+through a pidfd. This recovery path needs Linux 5.3 or newer. The lifecycle check
+also kills the service and checks its next startup and preserved enabled state.
+
+For a real installation where HTTPS probes pass but the browser or media fails:
+
+```sh
+sudo sh scripts/diagnose_linux_network.sh
+```
+
+This prints the installed strategy, whether `soundcloud.com` is present in the
+saved and engine lists, queue progress/drops, nftables counters, and separate
+IPv4/IPv6 and TLS 1.2/1.3 HTTPS results. HTTP/3 is checked when curl supports it.
+It leaves the installed engine and network settings in place. An optional
+`*.googlevideo.com` or `*.sndcdn.com` hostname from the browser network inspector
+adds handshake checks for that media endpoint. An HTTP error at its root can be
+normal. Neither these checks nor the built-in YouTube homepage probe establish
+that media playback works; signed stream URLs and the browser transport remain
+separate evidence. Test video playback and Discord voice before accepting a
+strategy on a real network.
+
+To investigate YouTube playback specifically, open the browser network inspector,
+filter by `videoplayback`, start a video and copy a fresh GoogleVideo request URL.
+Leave bypass enabled and run:
+
+```sh
+python3 scripts/diagnose_youtube_media.py
+```
+
+Paste the URL at the hidden terminal prompt. The script compares partial media
+requests over IPv4 HTTP/1.1, HTTP/2 and HTTP/3 when curl supports them. Each request
+has a 12-second timeout and a 2 MiB response limit. Signed URLs stay out of command
+arguments and printed results. HTTP 403 can mean an expired or rejected signed
+request; it alone does not identify DPI. A successful partial request does not
+establish full video/audio playback. Keep raw signed URLs local when sharing the
+diagnostic output.
+
+The media diagnostic prints system IPv4 DNS results, DNS/connect/TLS timings,
+wall-clock duration and a failure stage. A generic curl connection deadline
+includes TCP, TLS and QUIC and is reported as `connection_phase`; empty timing
+fields alone do not establish a raw TCP failure. If native requests yield no media data,
+it compares IPv4 answers from Cloudflare and Google DNS-over-HTTPS JSON endpoints
+and retries up to two public addresses with curl `--resolve`. This preserves the
+original TLS hostname and HTTP Host. Only the media hostname is sent to those
+resolvers. System DNS settings are unchanged. curl's per-user configuration is
+disabled for deterministic requests. A successful fixed-address request points
+to DNS/address selection; it does not establish why the browser chose a failing
+address.
+
+When media requests time out before TCP connects, compare the same destination
+addresses with bypass on and off, without a signed URL:
+
+```sh
+sudo python3 scripts/diagnose_linux_media_route.py MEDIA_HOST.googlevideo.com --compare-bypass
+```
+
+The script resolves addresses once, checks raw IPv4 TCP port 443 alongside
+YouTube/GoogleVideo redirector controls, briefly disables bypass, repeats the
+checks and restores the initially enabled state. `--also OTHER_HOST.googlevideo.com`
+adds another media node. It restores bypass on errors and Ctrl+C and reports a
+manual recovery command if service restoration fails. Without `--compare-bypass`
+it only reads service state and tests current connectivity. A timeout in both
+modes does not prove an IP block or a broken cache; it shows that the observed
+TCP failure persists without Iolit's queue/rules. TLS and media remain separate
+checks. Restoration tests run with:
+
+```sh
+python3 -m unittest discover -s scripts/tests -p 'test_linux_media_route.py'
+```
+
+Add `--tls` to measure TCP connection and TLS handshake separately. TLS checks
+use the original hostname as SNI, normal certificate verification and ALPN. No
+HTTP request or signed media URL is needed. The script prints its effective UID
+and active strategy description so runs under different credentials or selected
+strategies can be distinguished. Service commands also work through membership
+in the `iolit` group: run without `sudo` to test with the desktop user's UID, for
+example:
+
+```sh
+python3 scripts/diagnose_linux_media_route.py MEDIA_HOST.googlevideo.com --tls --compare-bypass
+```
+
+The service keeps its data folder root-only. It mirrors user domains to
+`/run/iolit-nfqws/user-domains.txt`, readable by the group of `nobody`, so nfqws
+can reload that list after dropping privileges.
+
+## Linux desktop client
+
+On an x86_64 GNU/Linux host with GTK3, WebKitGTK 4.1, an AppIndicator library, Node and the npm dependencies
+installed, build the archive with its desktop client:
+
+```sh
+npm ci
+sh scripts/build_linux.sh --gui
+```
+
+The package includes `bin/iolit-gui`, a desktop entry and its icon. The installer
+checks the GUI's shared libraries before registering it. GTK, WebKitGTK and libayatana-appindicator3 (or libappindicator3) come
+from the system. This GUI binary also requires a compatible glibc. It is built
+against the build host's libraries. Static service/CLI compatibility is verified
+separately from the desktop client.
+
+Run `iolit-gui` as the ordinary user after installation. Service control uses the
+same root-verified Unix socket and iolit group as the CLI. The window does not
+elevate privileges. On Linux, exported GUI reports use the daemon's report
+allowlist and public OS/kernel metadata.
+
+On Wayland with the NVIDIA kernel module loaded, the GUI sets
+`__NV_DISABLE_EXPLICIT_SYNC=1` before GTK starts. This is a workaround for the WebKitGTK
+protocol-error failure observed on the local KDE/NVIDIA system. An explicit X11
+backend or existing NVIDIA/WebKit renderer variables take precedence. The workaround is local
+to the GUI process environment.
+
+The optional `linux_gui` workflow-dispatch input builds the desktop client on
+Ubuntu 24.04. Native window interaction is tracked for both GTK backends:
+
+| Desktop/session | GTK backend | State |
+| --- | --- | --- |
+| KDE Wayland | Default GTK selection | User confirmed the frameless GUI and single native scrollbar visually. Explicit backend acceptance is still pending. |
+| KDE Wayland | X11 through XWayland | Pending |
+| Native X11 session | X11 | Pending |
+| GNOME Wayland | Wayland | Pending |
+
+For local backend checks, fully exit the previous GUI through its tray menu,
+then launch each backend separately:
+
+```sh
+GDK_BACKEND=wayland ./outputs/iolit/bin/iolit-gui
+GDK_BACKEND=x11 ./outputs/iolit/bin/iolit-gui
+```
+
+Check the main page and settings, a single scrollbar per scroll area, dragging,
+resizing, minimise/maximise/restore, tray exit, the taskbar icon and daemon
+control. The XWayland check exercises the X11 backend in a Wayland session.
+Native X11 session acceptance remains separate.
+
+The launcher leaves GTK backend selection to the session by default. Both
+backends use the same frameless window and application controls. Edge resizing
+is handled by Tao/GTK; the application title row provides the drag region.
+Linux uses a styled native WebKit scrollbar for each scroll area. OverlayScrollbars
+is not instantiated there: WebKitGTK can paint its native scrollbar despite CSS
+hiding it, producing two visible bars. Forced-colors mode uses system styling.
+
+## Linux installation
+
+The archive contains an offline POSIX shell installer and init definitions for
+systemd, OpenRC and runit. Installation verifies `ARCH` and `SHA256SUMS`, checks
+nftables and the queue module, creates the iolit group and registers the service.
+
+```sh
+tar -xzf outputs/iolit-linux-x86_64-development.tar.gz -C outputs
+sudo sh outputs/iolit/install.sh
+```
+
+A fresh data folder starts disabled. Re-running an install from a newer archive
+preserves `/var/lib/iolit`. The user identified by `SUDO_USER` or `DOAS_USER` is
+added to the iolit group. A new login is needed for that membership to take effect.
+
+```sh
+sudo /opt/iolit/install.sh --uninstall
+sudo /opt/iolit/install.sh --uninstall --purge
+```
+
+Uninstall retains service data. The explicit `--purge` flag removes it.
+The installer uses flock to serialize changes. A transaction under
+`/opt/.iolit-transaction` retains the previous program and changed init files
+until the new service responds. Failed or interrupted installs roll back on
+failure or retry. `--force` overrides the check for another running bypass.
+
+The systemd unit bounds capabilities to networking, privilege dropping, ownership
+changes, process inspection and process termination. The latter capabilities
+support socket ownership, the nobody-readable domain list and crash recovery.
+
+```sh
+sh scripts/check_linux_installer.sh
+```
+
+This check runs without sudo in isolated user/mount/PID/network namespaces and
+uses fake init commands. It covers all three init branches, upgrades, failed
+starts, interrupted installs, rollback, data retention and purge. The separate
+`scripts/check_linux_systemd_install.sh` needs root on a clean disposable systemd
+host. CI is configured to run that native check on Ubuntu. Its new job has not yet been run.
+A fresh native installation on EndeavourOS was verified on 2026-11-24 by
+pushmoveax: the service answered, started with bypass disabled, the systemd unit
+was enabled and pushmoveax was added to the iolit group. Native OpenRC/runit and
+the six-distribution acceptance matrix remain pending.
+
+## Linux diagnostics
+
+Doctor checks the nfqws executable and catalog, read access to nftables, the
+nfnetlink queue interface, queue 200, the presence of inet iolit, competing bypass
+processes and the system DNS result. It reads system state through the daemon.
+Windows engine and driver checks remain in the Windows path.
+
+The existing diagnostic report allowlist applies on Linux. It exports service
+state and probe outcomes. User domains, addresses, engine output and raw logs
+stay out of the exported report.
+
+## Command-line client
+
+The Linux archive includes `bin/iolitctl`. It connects through the existing
+Unix socket, checks that the server runs as root and uses the same commands as
+the desktop window. Members of the `iolit` group can control the service.
+
+```sh
+iolitctl status
+iolitctl on
+iolitctl off
+iolitctl select
+iolitctl check
+iolitctl doctor
+iolitctl strategy general
+iolitctl domains add example.com
+iolitctl domains list
+iolitctl domains remove example.com
+iolitctl report ./iolit-report.json
+```
+
+Add `--json` before or after the command for an `{"ok":true,"data":...}` response.
+Command errors return exit status 1 and `{"ok":false,"error":"..."}` on stdout in
+JSON mode. Human-readable errors go to stderr. The `ok` field confirms command
+completion. Probe results and Doctor checks carry their own availability flags.
+
+`select` and `check` wait for the daemon's operation, with a 240-second client
+timeout. Closing the client leaves the daemon operation running. `status`
+includes its progress in JSON mode. Reports are written by the client with mode
+0600 and an atomic file replacement.
+
 ## Windows build
 
 Run in Windows 10/11 x64 with Rust MSVC, Node and Visual Studio Build Tools:

@@ -251,7 +251,7 @@ class AppState {
 export const app = new AppState();
 
 export function deviceName(platform: string | undefined) {
-  if (platform === 'windows') return 'Этот ПК';
+  if (platform === 'windows' || platform === 'linux') return 'Этот ПК';
   if (platform === 'macos') return 'Этот Mac';
   return 'Этот компьютер';
 }

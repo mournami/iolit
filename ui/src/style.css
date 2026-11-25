@@ -82,7 +82,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body, #app { height: 100%; overflow: hidden; }
 body { margin: 0; background: var(--bg); overflow: hidden; }
 h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
 button, input, select { font: inherit; color: inherit; }
@@ -93,6 +93,29 @@ svg { flex-shrink: 0; }
 
 .scroll-host {
   position: relative;
+}
+
+/* WebKitGTK owns scrolling on Linux. Style its single native scrollbar;
+   the action removes this attribute in forced-colors mode. */
+[data-native-scrollbars]::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+[data-native-scrollbars]::-webkit-scrollbar-track,
+[data-native-scrollbars]::-webkit-scrollbar-corner {
+  background: transparent;
+}
+[data-native-scrollbars]::-webkit-scrollbar-thumb {
+  background-color: var(--text-3);
+  background-clip: padding-box;
+  border: 5px solid transparent;
+  border-radius: 999px;
+  min-height: 33px;
+}
+[data-native-scrollbars]::-webkit-scrollbar-thumb:hover,
+[data-native-scrollbars]::-webkit-scrollbar-thumb:active {
+  background-color: var(--brand);
+  border-width: 3px;
 }
 
 .os-scrollbar.os-theme-iolit {

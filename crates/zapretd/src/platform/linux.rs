@@ -102,6 +102,34 @@ fn bind_socket() -> Result<UnixListener> {
     Ok(listener)
 }
 
+fn service_lock(data: &Path) -> Result<fs::File> {
+    use std::os::fd::AsRawFd;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join("service.lock"))?;
+    // The file is retained so every process locks the same inode after a crash.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        bail!("Служба Iolit уже запущена");
+    }
+    Ok(lock)
+}
+
+/// Installer recovery after the init system has stopped the service.
+pub fn cleanup() -> Result<()> {
+    if euid()? != 0 {
+        bail!("Очистка службы требует root");
+    }
+    let data = Path::new(zapret_core::LINUX_DATA);
+    if !data.exists() {
+        return Ok(());
+    }
+    let _lock = service_lock(data)?;
+    tokio::runtime::Runtime::new()?.block_on(Nfqws::recover(data))?;
+    Ok(())
+}
+
 async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
     // Executable paths come only from the installed program folder.
     let install = install_dir()?;
@@ -112,7 +140,9 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
     // Strategy bundles for Linux are not published yet (step L1), so only the
     // built-in one is used and the bundle updater does not run. The program
     // itself is updated by a new archive, never by the service.
-    let controller = Controller::new(install.join("runtime/linux"), data, Nfqws)?;
+    let _lock = service_lock(&data)?;
+    let engine = Nfqws::recover(&data).await?;
+    let controller = Controller::new(install.join("runtime/linux"), data, engine)?;
     let operations = Arc::new(OperationManager::new(controller.data.clone()));
     let controller = Arc::new(Mutex::new(controller));
     match operations.recover(&controller).await {

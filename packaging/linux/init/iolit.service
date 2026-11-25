@@ -1,0 +1,25 @@
+[Unit]
+Description=Iolit
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/iolit/bin/zapretd
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+RuntimeDirectory=iolit iolit-nfqws
+RuntimeDirectoryMode=0750
+StateDirectory=iolit
+StateDirectoryMode=0700
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_SYS_PTRACE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

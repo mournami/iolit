@@ -1,0 +1,7 @@
+create table inet iolit
+add chain inet iolit postrouting { type filter hook postrouting priority mangle + 1; policy accept; }
+add chain inet iolit prerouting { type filter hook prerouting priority mangle + 1; policy accept; }
+add rule inet iolit postrouting meta mark & 0x40000000 == 0 tcp dport { 80, 443, 2053, 2083, 2087, 2096, 8443 } ct direction original ct original packets 1-6 counter queue num 200 bypass
+add rule inet iolit prerouting meta mark & 0x40000000 == 0 tcp sport { 80, 443, 2053, 2083, 2087, 2096, 8443 } ct direction reply ct reply packets 1-6 counter queue num 200 bypass
+add rule inet iolit postrouting meta mark & 0x40000000 == 0 udp dport { 443, 19294-19344, 50000-50100 } ct direction original ct original packets 1-6 counter queue num 200 bypass
+add rule inet iolit prerouting meta mark & 0x40000000 == 0 udp sport { 443, 19294-19344, 50000-50100 } ct direction reply ct reply packets 1-6 counter queue num 200 bypass

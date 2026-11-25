@@ -175,12 +175,12 @@ async fn unsupported_platform_never_reports_engine_success() {
     );
 }
 
-/// The Linux skeleton (step L0) must not claim a running bypass.
+/// A rejected Linux strategy must leave the engine stopped.
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_skeleton_never_reports_engine_success() {
+async fn linux_rejects_invalid_strategy_without_starting() {
     use zapretd::engine::nfqws::Nfqws;
-    let mut engine = Nfqws;
+    let mut engine = Nfqws::default();
     let s = Strategy {
         id: "test".into(),
         name: String::new(),
@@ -196,7 +196,7 @@ async fn linux_skeleton_never_reports_engine_success() {
     );
     assert!(!engine.is_ready().unwrap().running);
     let caps = Nfqws::CAPABILITIES;
-    assert!(!(caps.tcp || caps.udp || caps.ipv6 || caps.packet_injection));
+    assert!(caps.tcp && caps.udp && caps.ipv6 && caps.packet_injection);
 }
 
 /// Counts engine starts so tests can tell an engine restart apart.

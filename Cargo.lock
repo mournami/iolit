@@ -1875,6 +1875,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "iolitctl"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zapret-core",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5361,6 +5372,7 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
  "hex",
+ "libc",
  "reqwest 0.12.28",
  "rustls",
  "serde",

@@ -13,8 +13,8 @@
   import Settings from './components/Settings.svelte';
   import WindowControls from './components/WindowControls.svelte';
 
-  // Windows draws its own title row (no system frame); other systems keep theirs.
-  const ownFrame = tauri && navigator.userAgent.includes('Windows');
+  // Windows and Linux use the application title row and window controls.
+  const ownFrame = tauri && /Windows|Linux/.test(navigator.userAgent);
 
   const pages: { id: Page; label: string; icon: string }[] = [
     { id: 'overview', label: 'Главная', icon: 'home' },

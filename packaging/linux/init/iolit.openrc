@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="Iolit"
+command="/opt/iolit/bin/zapretd"
+supervisor="supervise-daemon"
+respawn_delay=2
+output_log="/var/log/iolit.log"
+error_log="/var/log/iolit.log"
+depend() {
+    need net
+}
+
+start_pre() {
+    modprobe nfnetlink_queue
+}

@@ -1,6 +1,5 @@
 <script lang="ts">
-  // Minimise, maximise and close for the undecorated Windows window
-  // (decorations are off only in tauri.windows.conf.json).
+  // Minimise, maximise and close for the undecorated Windows and Linux window.
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
 

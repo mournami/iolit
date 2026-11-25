@@ -1,38 +1,222 @@
-//! Linux adapter for bol-van's nfqws. Skeleton (step L0 of the Linux plan):
-//! the daemon runs and answers, but the engine does not start yet. It fails
-//! instead of pretending to bypass anything.
-use super::{Engine, EngineState};
-use anyhow::{Result, bail};
-use std::path::Path;
-use zapret_core::{Capabilities, Strategy};
+//! Linux packet engine. Owns one child and the inet iolit nftables table.
+use super::{Engine, EngineState, capture_output};
+use crate::logging::log_tail;
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    fs,
+    io::Write,
+    os::unix::{
+        fs::{PermissionsExt, chown},
+        process::CommandExt,
+    },
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use zapret_core::{Capabilities, Strategy, nfqws};
+
+mod recovery;
+
+const ENGINE_DATA: &str = "/run/iolit-nfqws";
 
 #[derive(Default)]
-pub struct Nfqws;
+pub struct Nfqws {
+    child: Option<Child>,
+    started: Option<Instant>,
+    owner: Option<(std::path::PathBuf, recovery::Owner)>,
+    warning: Option<String>,
+}
+
+fn nft(script: &str) -> Result<()> {
+    let mut child = Command::new("nft")
+        .args(["-f", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Не найден nft: установите nftables")?;
+    let written = child
+        .stdin
+        .take()
+        .context("Нет stdin nft")?
+        .write_all(script.as_bytes());
+    let output = child.wait_with_output()?;
+    written?;
+    ensure!(
+        output.status.success(),
+        "nftables: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Ok(())
+}
+
+fn sync_domains(data: &Path) -> Result<()> {
+    // nfqws drops privileges. Its runtime copy contains only user domains.
+    let passwd = fs::read_to_string("/etc/passwd")?;
+    let row = passwd
+        .lines()
+        .find(|s| s.starts_with("nobody:"))
+        .context("Нет пользователя nobody")?;
+    let gid: u32 = row
+        .split(':')
+        .nth(3)
+        .context("Нет группы nobody")?
+        .parse()?;
+    fs::create_dir_all(ENGINE_DATA)?;
+    chown(ENGINE_DATA, Some(0), Some(gid))?;
+    fs::set_permissions(ENGINE_DATA, fs::Permissions::from_mode(0o750))?;
+    let contents = match fs::read(data.join("user-domains.txt")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let fresh = Path::new(ENGINE_DATA).join("user-domains.new");
+    fs::write(&fresh, contents)?;
+    chown(&fresh, Some(0), Some(gid))?;
+    fs::set_permissions(&fresh, fs::Permissions::from_mode(0o640))?;
+    fs::rename(fresh, Path::new(ENGINE_DATA).join("user-domains.txt"))?;
+    Ok(())
+}
+
+impl Nfqws {
+    pub async fn recover(data: &Path) -> Result<Self> {
+        recovery::recover(data).await?;
+        Ok(Self::default())
+    }
+    fn remove_table(&self) -> Result<()> {
+        if let Some((_, owner)) = &self.owner {
+            owner.remove_table()?;
+        }
+        Ok(())
+    }
+    fn clear_owner(&mut self) -> Result<()> {
+        if let Some((data, owner)) = &self.owner {
+            owner.remove_record(data)?;
+        }
+        self.owner = None;
+        Ok(())
+    }
+}
 
 impl Engine for Nfqws {
     const PLATFORM: &'static str = "linux";
     const NAME: &'static str = "nfqws";
-    // Nothing is claimed until the engine really runs (step L2).
     const CAPABILITIES: Capabilities = Capabilities {
-        tcp: false,
-        udp: false,
-        ipv6: false,
-        packet_injection: false,
+        tcp: true,
+        udp: true,
+        ipv6: true,
+        packet_injection: true,
     };
-    async fn start(&mut self, _: &Strategy, _: &Path, _: &Path) -> Result<()> {
-        bail!("Обход на Linux ещё в разработке: движок nfqws пока не подключён")
+    async fn start(&mut self, strategy: &Strategy, root: &Path, data: &Path) -> Result<()> {
+        if self.is_ready()?.running {
+            return Ok(());
+        }
+        ensure!(strategy.supported, "Стратегия недоступна на Linux");
+        let root = root.canonicalize()?;
+        let profile = nfqws::translate(
+            strategy,
+            root.to_str().context("Некорректный путь набора")?,
+            ENGINE_DATA,
+        )?;
+        self.stop()?;
+        sync_domains(data)?;
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(data.join("engine.log"))?;
+        let log = Arc::new(Mutex::new(log));
+        let engine = root.join("bin/nfqws");
+        let owner = recovery::Owner::new(&engine, data)?;
+        let pid_arg = format!("--pidfile={}", owner.pidfile(data).display());
+        let rules = owner.rules(&nfqws::nft_rules(&profile));
+        self.owner = Some((data.to_path_buf(), owner));
+        let mut cmd = Command::new(engine);
+        cmd.arg(pid_arg);
+        cmd.args([
+            "--qnum=200",
+            "--dpi-desync-fwmark=0x40000000",
+            "--user=nobody",
+        ])
+        .args(&profile.arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+        // Cover parent death during exec. Linux clears this flag on credential changes.
+        let parent = unsafe { libc::getpid() };
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    return Err(std::io::Error::other("Service exited"));
+                }
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn().context("Не удалось запустить nfqws")?;
+        if let Some(stdout) = child.stdout.take() {
+            capture_output(stdout, log.clone());
+        }
+        if let Some(stderr) = child.stderr.take() {
+            capture_output(stderr, log);
+        }
+        self.child = Some(child);
+        self.started = Some(Instant::now());
+        self.warning = None;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        if !self.is_ready()?.running {
+            bail!(
+                "nfqws завершился при запуске: {}.\n{}",
+                self.warning.as_deref().unwrap_or(""),
+                log_tail(&data.join("engine.log")).join("\n")
+            );
+        }
+        if let Err(error) = nft(&rules) {
+            let _ = self.stop();
+            return Err(error);
+        }
+        Ok(())
     }
     fn stop(&mut self) -> Result<()> {
-        Ok(())
+        let rules = self.remove_table();
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            child.wait()?;
+        }
+        self.started = None;
+        rules?;
+        self.clear_owner()
     }
     fn is_ready(&mut self) -> Result<EngineState> {
+        if let Some(child) = &mut self.child
+            && let Some(exit) = child.try_wait()?
+        {
+            self.child = None;
+            self.started = None;
+            self.warning = Some(format!("nfqws завершился: {exit}"));
+            self.remove_table()?;
+        }
         Ok(EngineState {
-            running: false,
-            uptime_secs: 0,
-            warnings: vec!["Движок nfqws для Linux ещё не подключён".into()],
+            running: self.child.is_some(),
+            uptime_secs: self.started.map(|s| s.elapsed().as_secs()).unwrap_or(0),
+            warnings: self.warning.clone().into_iter().collect(),
         })
     }
-    fn cleanup(&mut self) -> Result<()> {
+    fn domains_changed(&mut self, data: &Path) -> Result<()> {
+        if self.child.is_some() {
+            sync_domains(data)?;
+        }
         Ok(())
+    }
+    fn cleanup(&mut self) -> Result<()> {
+        self.stop()
+    }
+}
+impl Drop for Nfqws {
+    fn drop(&mut self) {
+        let _ = self.stop();
     }
 }

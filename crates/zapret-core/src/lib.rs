@@ -3,7 +3,9 @@ pub mod bundle;
 pub mod compiler;
 pub mod composite;
 pub mod doctor;
+pub mod doctor_linux;
 pub mod ipc;
+pub mod nfqws;
 #[cfg(feature = "network")]
 pub mod probe;
 pub mod redact;

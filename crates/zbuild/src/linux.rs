@@ -1,0 +1,86 @@
+//! Prepare the built-in Linux runtime from the same pinned input as Windows.
+use crate::{USER_LISTS, compile_strategies, flowseal_archive, single_release_root};
+use anyhow::{Context, Result, ensure};
+use std::{fs, path::Path, process::Command};
+use zapret_core::{bundle::extract_tar_gz, compiler, nfqws, targets};
+
+pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
+    let archive = flowseal_archive(root, None)?;
+    let scratch = tempfile::tempdir()?;
+    let extracted = scratch.path().join("flowseal");
+    extract_tar_gz(&fs::read(archive)?, &extracted)?;
+    let source = single_release_root(&extracted)?;
+    let mut catalog = compile_strategies(&source)?;
+    ensure!(
+        !out.exists(),
+        "Linux runtime destination already exists: {}",
+        out.display()
+    );
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::tempdir_in(parent)?;
+    fs::create_dir(staging.path().join("linux"))?;
+    let runtime = staging.path().join("linux").canonicalize()?;
+    let runtime_str = runtime.to_str().context("Non-UTF-8 staging path")?;
+    let data = scratch.path().to_str().context("Non-UTF-8 scratch path")?;
+    fs::write(scratch.path().join("user-domains.txt"), [])?;
+    for strategy in &mut catalog {
+        let profile = match nfqws::translate(strategy, runtime_str, data) {
+            Ok(p) => p,
+            Err(e) => {
+                strategy.supported = false;
+                strategy.description = format!("Недоступно в Linux: {e}");
+                continue;
+            }
+        };
+        for arg in &profile.arguments {
+            let Some((_, value)) = arg.split_once('=') else {
+                continue;
+            };
+            let Ok(rel) = Path::new(value).strip_prefix(&runtime) else {
+                continue;
+            };
+            let dest = runtime.join(rel);
+            if dest.is_file() {
+                continue;
+            }
+            fs::create_dir_all(dest.parent().context("Missing payload parent")?)?;
+            let src = source.join(rel);
+            if !src.exists()
+                && USER_LISTS
+                    .iter()
+                    .any(|name| rel == Path::new("lists").join(name))
+            {
+                fs::write(dest, [])?;
+            } else {
+                fs::copy(&src, dest)
+                    .with_context(|| format!("Missing payload: {}", src.display()))?;
+            }
+        }
+        if let Some(engine) = engine {
+            let status = Command::new(engine)
+                .args(["--dry-run", "--qnum=200"])
+                .args(&profile.arguments)
+                .status()?;
+            ensure!(status.success(), "nfqws rejected {}", strategy.id);
+        }
+    }
+    let count = catalog.iter().filter(|s| s.supported).count();
+    ensure!(count > 0, "No supported Linux strategies");
+    fs::write(
+        runtime.join("strategies.json"),
+        compiler::catalog_json(&catalog)?,
+    )?;
+    let checks = fs::read(root.join("resources").join(targets::FILE))?;
+    targets::TargetList::parse(&checks)?;
+    fs::write(runtime.join(targets::FILE), checks)?;
+    fs::rename(&runtime, out)?;
+    println!(
+        "Translated {count}/{} pinned strategies for Linux",
+        catalog.len()
+    );
+    Ok(())
+}

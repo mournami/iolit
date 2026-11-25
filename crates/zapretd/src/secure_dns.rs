@@ -605,7 +605,23 @@ pub fn network_signature() -> Option<String> {
 pub fn system_resolves(name: &str, wait: Duration) -> Option<bool> {
     #[cfg(windows)]
     return Some(imp::resolves(&[name], wait));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::net::ToSocketAddrs;
+        let name = name.to_owned();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("iolit-dns".into())
+            .spawn(move || {
+                let resolved = (name.as_str(), 443)
+                    .to_socket_addrs()
+                    .is_ok_and(|mut a| a.next().is_some());
+                let _ = sender.send(resolved);
+            })
+            .ok()?;
+        Some(receiver.recv_timeout(wait).unwrap_or(false))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (name, wait);
         None

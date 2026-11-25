@@ -1,0 +1,4 @@
+#!/bin/sh
+modprobe nfnetlink_queue || exit 1
+exec 2>&1
+exec /opt/iolit/bin/zapretd
