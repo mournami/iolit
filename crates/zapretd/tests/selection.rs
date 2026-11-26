@@ -306,6 +306,8 @@ async fn daemon_owns_operation_and_snapshot_remains_readable() {
 struct ServiceProbes {
     backend: Arc<Mutex<FakeBackend>>,
     passes: Vec<(&'static str, Vec<&'static str>)>,
+    /// Strategies with which the plain internet check fails.
+    no_internet: Vec<&'static str>,
     seen: SyncMutex<Vec<String>>,
 }
 impl Probes for ServiceProbes {
@@ -329,7 +331,11 @@ impl Probes for ServiceProbes {
                 id: id.to_string(),
                 name: id.to_string(),
                 protocol: "TCP".into(),
-                ok: *id == "internet" || ok.contains(id),
+                ok: if *id == "internet" {
+                    !self.no_internet.contains(&active.as_str())
+                } else {
+                    ok.contains(id)
+                },
                 latency_ms: 1,
                 detail: String::new(),
                 warning: None,
@@ -387,6 +393,7 @@ fn service_setup(
     let probes = ServiceProbes {
         backend: backend.clone(),
         passes,
+        no_internet: vec![],
         seen: SyncMutex::new(vec![]),
     };
     (data, backend, state, probes)
@@ -472,6 +479,27 @@ async fn failing_composite_restores_the_previous_composite() {
     assert_eq!(backend.events.last().unwrap(), "strategy:original");
     assert!(backend.events.contains(&"composite:none".to_string()));
     assert!(!data.path().join("selection-recovery.json").exists());
+}
+
+#[tokio::test]
+async fn composite_that_breaks_what_worked_without_bypass_is_rolled_back() {
+    // The composite fixes YouTube and Discord but the plain internet check,
+    // which passed without bypass, fails with it.
+    let (_data, backend, state, mut probes) = service_setup(vec![
+        ("a", vec!["discord"]),
+        ("b", vec!["youtube"]),
+        ("composite", vec!["youtube", "discord"]),
+    ]);
+    probes.no_internet = vec!["composite"];
+    assert!(
+        selector::auto_select(&state, &backend, &probes, None)
+            .await
+            .is_err()
+    );
+    let fake = backend.lock().await;
+    assert_eq!(fake.active, "original");
+    assert!(!fake.running);
+    assert!(fake.events.contains(&"composite:none".to_string()));
 }
 
 #[tokio::test]
