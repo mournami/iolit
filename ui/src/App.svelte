@@ -50,12 +50,21 @@
 
   onMount(() => {
     void app.refresh();
-    const timer = setInterval(() => void app.refresh(), 2000);
+    // No polling while the window is minimised: nothing shows the state, and
+    // the service keeps running without the window. It catches up on return.
+    const timer = setInterval(() => {
+      if (!document.hidden) void app.refresh();
+    }, 2000);
+    const onVisible = () => {
+      if (!document.hidden) void app.refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     // Tab widths change once the font is loaded or the window is resized.
     void document.fonts?.ready.then(movePlate);
     window.addEventListener('resize', movePlate);
     return () => {
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('resize', movePlate);
     };
   });
