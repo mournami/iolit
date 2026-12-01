@@ -13,6 +13,7 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 target=x86_64-unknown-linux-musl
 target_dir=${CARGO_TARGET_DIR:-target}
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
 sh scripts/fetch_linux_engine.sh
 cargo build --release --locked -p zapretd -p iolitctl --target "$target" --target-dir "$target_dir"
 bin="$target_dir/$target/release/zapretd"
@@ -45,6 +46,7 @@ fi
 install -m755 packaging/linux/install.sh "$stage/iolit/"
 cp -R packaging/linux/init "$stage/iolit/"
 printf '%s\n' x86_64 > "$stage/iolit/ARCH"
+printf '%s\n' "$version" > "$stage/iolit/VERSION"
 (cd "$stage/iolit" && find . -type f ! -name SHA256SUMS -print | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
 archive=iolit-linux-x86_64-development.tar.gz
 tar --owner=0 --group=0 -C "$stage" -czf "$stage/$archive" iolit

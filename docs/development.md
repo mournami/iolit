@@ -275,8 +275,8 @@ protocol-error failure observed on the local KDE/NVIDIA system. An explicit X11
 backend or existing NVIDIA/WebKit renderer variables take precedence. The workaround is local
 to the GUI process environment.
 
-The optional `linux_gui` workflow-dispatch input builds the desktop client on
-Ubuntu 24.04. Native window interaction is tracked for both GTK backends:
+The Linux CI job builds the desktop client on Ubuntu 24.04 on every checked
+commit. Native window interaction is tracked for both GTK backends:
 
 | Desktop/session | GTK backend | State |
 | --- | --- | --- |
@@ -446,3 +446,19 @@ user data. On Windows, use the ordinary installed-apps uninstaller (it runs
 `--quiet` for no window). Data is retained
 under `%ProgramData%/ZapretDesktop`.
 
+
+## Application release 0.4.3
+
+After pushing the release commit, wait for **Desktop build and checks** on that
+exact SHA, then run **App release** on the same ref. The release workflow requires
+green checks and the existing BUNDLE_SIGNING_KEY; it does not bypass signing or
+replace an existing versioned release. Until this work is merged, select the
+`linux` branch explicitly in the workflow dispatch UI.
+
+The public `v0.4.3` release includes `Iolit-Setup.exe`,
+`Iolit-0.4.3-linux-x86_64.tar.gz` and `SHA256SUMS`. The Linux archive is downloaded
+from the successful checked run, includes GUI/service/CLI/nfqws, and is verified
+against its VERSION, architecture and internal SHA256SUMS before publication.
+The Windows signed rolling update channel remains separate; Linux users update
+by installing a new archive. A successful Linux build is not a guarantee of
+strategy effectiveness on every network or compatibility with every distro.

@@ -40,6 +40,8 @@ request() {
     printf '%s\n' "$reply" | jq 'if .data.service? then {ok, service: .data.service} else . end'
     printf '%s\n' "$reply" | jq -e "${2:-.ok}" > /dev/null
 }
+# Choose explicitly so this lifecycle test does not launch first-enable selection.
+/opt/iolit/bin/iolitctl strategy general
 /opt/iolit/bin/iolitctl on
 /opt/iolit/bin/iolitctl status --json | jq -e '.ok and .data.service.running'
 /opt/iolit/bin/iolitctl check --json | jq -e '.ok and (.data.busy == false) and (.data.results | length > 0)'

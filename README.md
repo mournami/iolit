@@ -30,6 +30,22 @@ strategies by Flowseal, and our Rust port of his
 administrator; if your provider changes something, the «Починить» (repair)
 button is enough.
 
+## Linux x86_64
+
+Release 0.4.3 adds a Linux archive with the GTK desktop client, service, CLI and
+nfqws. Download `Iolit-0.4.3-linux-x86_64.tar.gz` from the release, then:
+
+```sh
+tar -xzf Iolit-0.4.3-linux-x86_64.tar.gz
+sudo sh iolit/install.sh
+```
+
+Log out and back in for the `iolit` group, then run `iolit-gui` as your regular
+user. Requires nftables/NFQUEUE, GTK3, WebKitGTK 4.1 and AppIndicator. Tested on
+Arch/EndeavourOS; the GUI needs compatible system libraries. Strategy results
+depend on the network; homepage probes do not confirm YouTube playback. Linux
+updates are installed from a new archive. See [development notes](docs/development.md).
+
 ## Quick start
 
 1. Download **`Iolit-Setup.exe`** from the

@@ -5,10 +5,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      linux_gui:
-        description: Include the GNU/Linux GTK desktop client
-        type: boolean
-        default: false
       macos:
         description: Build the frozen macOS development package (optional)
         type: boolean
@@ -156,24 +152,15 @@ jobs:
       - run: python3 -m unittest discover -s scripts/tests -p 'test_linux_media_route.py'
       - run: sh scripts/check_linux_installer.sh
       - uses: actions/setup-node@v6
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.linux_gui }}
         with:
           node-version: '24'
           cache: npm
-      - name: Prepare optional GTK desktop build
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.linux_gui }}
+      - name: Prepare GTK desktop build
         run: |
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
           npm ci
       - name: Build the Linux archive
-        env:
-          IOLIT_LINUX_GUI: ${{ inputs.linux_gui }}
-        run: |
-          if [ "$IOLIT_LINUX_GUI" = true ]; then
-            sh scripts/build_linux.sh --gui
-          else
-            sh scripts/build_linux.sh
-          fi
+        run: sh scripts/build_linux.sh --gui
       - name: Run the service, query it over the socket, stop it
         run: |
           set -eu
