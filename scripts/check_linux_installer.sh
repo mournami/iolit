@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+# Root can create the isolated test environment without a user namespace.
+# This avoids uid_map restrictions on CI hosts while retaining rootless local tests.
+if [ "$(id -u)" = 0 ]; then
+    set --
+else
+    set -- --user --map-root-user
+fi
 fixture=$(mktemp -d /tmp/iolit-install-test.XXXXXX)
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/mock"
@@ -77,7 +84,7 @@ for version in first second broken interrupted; do
     (cd "$fixture/$version" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
 done
 for manager in systemd openrc runit; do
-    IOLIT_MANAGER="$manager" PATH="$fixture/mock:$PATH" unshare --user --map-root-user --mount --propagation private --pid --fork --mount-proc --net sh -eu -s -- "$fixture" <<'TEST'
+    IOLIT_MANAGER="$manager" PATH="$fixture/mock:$PATH" unshare "$@" --mount --propagation private --pid --fork --kill-child --mount-proc --net sh -eu -s -- "$fixture" <<'TEST'
 for path in /etc /opt /run /var/lib /usr/local; do mount -t tmpfs tmpfs "$path"; done
 case "$IOLIT_MANAGER" in
     systemd) mkdir -p /run/systemd/system ;;

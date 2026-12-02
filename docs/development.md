@@ -339,8 +339,11 @@ support socket ownership, the nobody-readable domain list and crash recovery.
 sh scripts/check_linux_installer.sh
 ```
 
-This check runs without sudo in isolated user/mount/PID/network namespaces and
-uses fake init commands. It covers all three init branches, upgrades, failed
+This check uses fake init commands inside isolated mount/PID/network namespaces.
+Without root it also creates a user namespace; when invoked with `sudo`, it
+does not write a uid map. CI uses `sudo sh scripts/check_linux_installer.sh` to
+avoid the runner's unprivileged user-namespace restrictions. System paths are
+overlaid with private tmpfs mounts in both modes. It covers all three init branches, upgrades, failed
 starts, interrupted installs, rollback, data retention and purge. The separate
 `scripts/check_linux_systemd_install.sh` needs root on a clean disposable systemd
 host. CI is configured to run that native check on Ubuntu. Its new job has not yet been run.

@@ -149,8 +149,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y musl-tools socat nftables python3
       - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl --all-targets --locked -- -D warnings
       - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
-      - run: python3 -m unittest discover -s scripts/tests -p 'test_linux_media_route.py'
-      - run: sh scripts/check_linux_installer.sh
+      - run: python3 -m unittest discover -s scripts/tests
+      - name: Check installer in isolated root namespaces
+        run: sudo sh scripts/check_linux_installer.sh
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
