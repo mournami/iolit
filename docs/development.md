@@ -330,6 +330,10 @@ The installer uses flock to serialize changes. A transaction under
 `/opt/.iolit-transaction` retains the previous program and changed init files
 until the new service responds. Failed or interrupted installs roll back on
 failure or retry. `--force` overrides the check for another running bypass.
+Rollback waits for the restored service's control socket before removing the
+transaction. For systemd it resets the failed unit's restart counter first.
+The installer fixtures model delayed IPC startup; focused tests also verify
+that a failed readiness check retains the transaction for a later retry.
 
 The systemd unit bounds capabilities to networking, privilege dropping, ownership
 changes, process inspection and process termination. The latter capabilities

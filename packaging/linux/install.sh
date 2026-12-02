@@ -83,6 +83,13 @@ start() {
     esac
 }
 reload() { [ "$manager" != systemd ] || systemctl daemon-reload; }
+wait_ready() {
+    for _ in $(seq 50); do
+        if "$program/bin/iolitctl" status >/dev/null 2>&1; then return 0; fi
+        sleep 0.2
+    done
+    return 1
+}
 remove_artifacts() {
     rm -f "$enabled" /etc/modules-load.d/iolit.conf "$gui_desktop" "$gui_icon"
     if [ "$(readlink /usr/local/bin/iolit-gui 2>/dev/null || true)" = "$program/bin/iolit-gui" ]; then rm -f /usr/local/bin/iolit-gui; fi
@@ -110,7 +117,13 @@ rollback() {
     if [ -f "$transaction/group-created" ]; then
         if command -v groupdel >/dev/null; then groupdel iolit || return; else delgroup iolit || return; fi
     fi
-    if [ -f "$transaction/was-running" ]; then start || return; fi
+    if [ -f "$transaction/was-running" ]; then
+        # A failed replacement may have exhausted systemd's restart limit.
+        [ "$manager" != systemd ] || systemctl reset-failed iolit || return
+        start || return
+        # Starting the process does not yet mean its control socket is ready.
+        wait_ready || return
+    fi
     if [ "$manager" = runit ] && [ ! -f "$transaction/had-program" ]; then
         sv -w 20 exit "$unit" >/dev/null 2>&1 || true
         rm -rf "$unit" || return
@@ -253,12 +266,7 @@ case "$manager" in
         ;;
 esac
 start
-ready=0
-for _ in $(seq 50); do
-    if "$program/bin/iolitctl" status >/dev/null 2>&1; then ready=1; break; fi
-    sleep 0.2
-done
-[ "$ready" = 1 ] || fail 'Служба не отвечает.'
+wait_ready || fail 'Служба не отвечает.'
 if [ -n "$caller" ] && [ "$caller" != root ]; then
     if ! id -Gn "$caller" | tr ' ' '\n' | grep -qx iolit; then
         if command -v usermod >/dev/null; then usermod -aG iolit "$caller"; else addgroup "$caller" iolit; fi

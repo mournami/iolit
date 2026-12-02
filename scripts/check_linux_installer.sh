@@ -18,7 +18,9 @@ case "$1" in
     start|up)
         if [ "$(cat /opt/iolit/fixture)" = interrupted ]; then kill -KILL "$PPID"; exit 1; fi
         if [ "$(cat /opt/iolit/fixture)" = broken ]; then exit 1; fi
-        touch /run/iolit-running ;;
+        # Model a process that starts before its IPC endpoint becomes ready.
+        (sleep 0.3; touch /run/iolit-running) >/dev/null 2>&1 &
+        ;;
     stop|down) rm -f /run/iolit-running ;;
     enable|add)
         case "$IOLIT_MANAGER" in

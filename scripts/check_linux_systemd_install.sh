@@ -20,12 +20,24 @@ iolitctl domains list --json | jq -e '.ok and (.data | index("example.com") != n
 iolitctl status --json | jq -e '.ok and (.data.service.running == false)'
 # Exercise rollback after a valid archive contains a service that cannot start.
 broken=$(mktemp -d)
-trap 'rm -rf "$broken"' EXIT
+cleanup() {
+    result=$?
+    trap - EXIT
+    if [ "$result" -ne 0 ]; then
+        systemctl status iolit --no-pager || true
+        journalctl -u iolit --no-pager -n 80 || true
+    fi
+    rm -rf "$broken"
+    exit "$result"
+}
+trap cleanup EXIT
 cp -R "$package/." "$broken/"
 printf '#!/bin/sh\nexit 42\n' > "$broken/bin/zapretd"
 (cd "$broken" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
 if sh "$broken/install.sh"; then echo 'A broken service was accepted' >&2; exit 1; fi
-iolitctl status --json | jq -e '.ok'
+iolitctl status --json | jq -e '.ok and (.data.service.running == false)'
+systemctl is-active --quiet iolit
+test ! -d /opt/.iolit-transaction
 iolitctl domains list --json | jq -e '.data | index("example.com") != null'
 sh /opt/iolit/install.sh --uninstall
 test ! -d /opt/iolit
