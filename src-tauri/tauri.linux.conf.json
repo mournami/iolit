@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": false,
+    "longDescription": "Локальное приложение для настройки, диагностики и управления обходом DPI на Linux."
+  },
+  "app": {
+    "enableGTKAppId": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Iolit",
+        "width": 1200,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 560,
+        "backgroundColor": "#000000",
+        "decorations": false
+      }
+    ]
+  }
+}

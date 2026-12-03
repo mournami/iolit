@@ -1,0 +1,85 @@
+//! Read-only Linux diagnostics.
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::Path,
+    process::Command,
+};
+use zapret_core::{
+    DoctorCheck,
+    doctor::Facts,
+    doctor_linux::{self, FactsLinux},
+};
+
+fn queue_busy(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.split_whitespace()
+            .next()
+            .is_some_and(|s| s.parse::<u16>() == Ok(200))
+    })
+}
+
+pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
+    let engine = root.join("bin/nfqws");
+    facts.engine_files = fs::metadata(&engine)
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        && root.join("strategies.json").is_file();
+    facts.dns = crate::secure_dns::system_resolves("www.youtube.com", super::DNS_WAIT);
+    let queues = fs::read_to_string("/proc/net/netfilter/nfnetlink_queue");
+    let tables = Command::new("nft").args(["-j", "list", "tables"]).output();
+    let tables = tables
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .and_then(|v| v["nftables"].as_array().cloned());
+    let nft_available = tables.is_some();
+    let table_present = tables.is_some_and(|items| {
+        items
+            .iter()
+            .any(|v| v["table"]["name"] == "iolit" && v["table"]["family"] == "inet")
+    });
+    let mut conflicts = Vec::new();
+    let ours = fs::metadata(&engine).ok();
+    if let Ok(entries) = fs::read_dir("/proc") {
+        for entry in entries.flatten() {
+            let process = entry.path();
+            let Ok(name) = fs::read_to_string(process.join("comm")) else {
+                continue;
+            };
+            let name = name.trim();
+            if !matches!(name, "nfqws" | "ciadpi" | "byedpi" | "spoofdpi") {
+                continue;
+            }
+            let own_engine = name == "nfqws"
+                && fs::metadata(process.join("exe")).is_ok_and(|m| {
+                    ours.as_ref()
+                        .is_some_and(|own| own.dev() == m.dev() && own.ino() == m.ino())
+                });
+            if !own_engine {
+                conflicts.push(format!(
+                    "{name} (PID {})",
+                    entry.file_name().to_string_lossy()
+                ));
+            }
+        }
+    }
+    doctor_linux::checks(&FactsLinux {
+        queue_busy: queues.as_ref().is_ok_and(|s| queue_busy(s)),
+        queue_available: queues.is_ok(),
+        service: facts,
+        nft_available,
+        table_present,
+        conflicts,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn queue_parser_uses_the_queue_number_column() {
+        assert!(queue_busy("  200  123456 0 2 65535 0 0 0 1\n"));
+        assert!(!queue_busy("  201  200 0 2 65535 0 0 0 1\n"));
+        assert!(!queue_busy(""));
+    }
+}

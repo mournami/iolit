@@ -4,6 +4,23 @@
 use std::{path::Path, time::Duration};
 use zapret_core::doctor::{Driver, Facts, Process, Service};
 
+#[cfg(target_os = "linux")]
+mod linux;
+
+pub fn checks(
+    root: &Path,
+    data: &Path,
+    facts: Facts,
+    platform: &str,
+) -> Vec<zapret_core::DoctorCheck> {
+    #[cfg(target_os = "linux")]
+    if platform == "linux" {
+        return linux::checks(root, facts);
+    }
+    let _ = platform;
+    zapret_core::doctor::checks(&self::facts(root, data, facts))
+}
+
 /// Wait for the DNS answer; Doctor must stay well inside the request timeout.
 const DNS_WAIT: Duration = Duration::from_secs(3);
 

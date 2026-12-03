@@ -196,7 +196,7 @@ impl<E: Engine> Controller<E> {
     /// winws re-reads a hostlist when its size or time changes, so the running
     /// engine is not restarted: a restart dropped bypass for a second or two.
     /// The file is replaced in one rename so winws never reads half of it.
-    fn write_domains(&self, domains: &[String]) -> Result<()> {
+    fn write_domains(&mut self, domains: &[String]) -> Result<()> {
         let file = self.data.join(USER_DOMAINS);
         let fresh = self.data.join(format!("{USER_DOMAINS}.new"));
         let mut text = domains.join("\n");
@@ -205,7 +205,7 @@ impl<E: Engine> Controller<E> {
         }
         std::fs::write(&fresh, text)?;
         std::fs::rename(&fresh, &file)?;
-        Ok(())
+        self.engine.domains_changed(&self.data)
     }
     fn add_domain(&mut self, domain: &str) -> Result<()> {
         let domain = strategy::normalize_domain(domain)?;
@@ -454,13 +454,11 @@ impl<E: Engine + 'static> Daemon<E> {
                         let facts = controller.doctor_facts()?;
                         (controller.root.clone(), controller.data.clone(), facts)
                     };
-                    let facts = tokio::task::spawn_blocking(move || {
-                        crate::doctor::facts(&root, &data, facts)
+                    let checks = tokio::task::spawn_blocking(move || {
+                        crate::doctor::checks(&root, &data, facts, E::PLATFORM)
                     })
                     .await?;
-                    return Ok(DaemonResponse::Doctor(DoctorResult {
-                        checks: zapret_core::doctor::checks(&facts),
-                    }));
+                    return Ok(DaemonResponse::Doctor(DoctorResult { checks }));
                 }
                 let controller = &mut *self.controller.lock().await;
                 match other {

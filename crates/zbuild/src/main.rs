@@ -1,6 +1,7 @@
 //! Build-time bundle preparation. Replaces the Windows part of
 //! `scripts/prepare_engines.py`; never executes batch files or upstream installers.
 mod installer;
+mod linux;
 mod release;
 
 use anyhow::{Context, Result, bail};
@@ -14,7 +15,9 @@ use zapret_core::{bundle::extract_tar_gz, compiler, targets};
 
 const USAGE: &str = "usage:
   zbuild prepare-windows [--root DIR] [--flowseal-url URL --flowseal-sha256 HEX]
+  zbuild prepare-linux --out DIR [--root DIR] [--nfqws FILE]
   zbuild bundle --version V --flowseal TAG [--root DIR] [--out DIR]
+  zbuild bundle-linux --version V --flowseal TAG [--root DIR] [--out DIR]
   zbuild sign --manifest FILE --out FILE       (key from ZAPRET_BUNDLE_SIGNING_KEY)
   zbuild public-key                            (key from ZAPRET_BUNDLE_SIGNING_KEY)
   zbuild verify --manifest FILE --archive FILE --public-key BASE64
@@ -78,6 +81,14 @@ fn main() -> Result<()> {
             };
             prepare_windows(&opts.root()?, source)
         }
+        "prepare-linux" => {
+            opts.only(&["root", "out", "nfqws"])?;
+            linux::prepare(
+                &opts.root()?,
+                Path::new(opts.required("out")?),
+                opts.get("nfqws").map(Path::new),
+            )
+        }
         "bundle" => {
             opts.only(&["root", "version", "flowseal", "out"])?;
             let root = opts.root()?;
@@ -90,6 +101,22 @@ fn main() -> Result<()> {
                 opts.required("version")?,
                 opts.required("flowseal")?,
                 &out,
+            )
+            .map(drop)
+        }
+        "bundle-linux" => {
+            opts.only(&["root", "version", "flowseal", "out"])?;
+            let root = opts.root()?;
+            let out = opts
+                .get("out")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| root.join("work/bundle-linux"));
+            release::platform_bundle(
+                &root,
+                opts.required("version")?,
+                opts.required("flowseal")?,
+                &out,
+                "linux",
             )
             .map(drop)
         }
@@ -149,30 +176,10 @@ fn main() -> Result<()> {
 /// Imports the pinned Flowseal release, or `source` (URL and SHA-256) when the
 /// bundle workflow checks a newer one. The target folder is rebuilt from scratch.
 fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
-    let lock: serde_json::Value =
-        serde_json::from_slice(&fs::read(root.join("resources/upstream.lock.json"))?)?;
-    let (url, digest) = match source {
-        Some(source) => source,
-        None => (
-            lock["flowseal"]["url"]
-                .as_str()
-                .context("lock: flowseal.url")?,
-            lock["flowseal"]["sha256"]
-                .as_str()
-                .context("lock: flowseal.sha256")?,
-        ),
-    };
-    let digest = digest.to_ascii_lowercase();
-    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("Flowseal SHA-256 must be 64 hex characters");
-    }
+    let archive = flowseal_archive(root, source)?;
     let work = root.join("work");
     let runtime = root.join("resources/runtime");
     let target = runtime.join("windows");
-
-    // One cache file per archive digest, so a pinned and a newer release never collide.
-    let archive = work.join(format!("flowseal-{}.tar.gz", &digest[..16]));
-    download(url, &archive, &digest)?;
     let extracted = work.join("flowseal");
     if extracted.exists() {
         fs::remove_dir_all(&extracted)?;
@@ -195,19 +202,7 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
             .open(target.join("lists").join(name))?;
     }
 
-    let mut batches = Vec::new();
-    for entry in fs::read_dir(&source)? {
-        let entry = entry?;
-        let name = entry.file_name().into_string().ok().unwrap_or_default();
-        if name.starts_with("general") && name.ends_with(".bat") && entry.file_type()?.is_file() {
-            batches.push((name, fs::read(entry.path())?));
-        }
-    }
-    let catalog = compiler::compile_catalog(
-        batches
-            .iter()
-            .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
-    )?;
+    let catalog = compile_strategies(&source)?;
     for strategy in &catalog {
         for arg in &strategy.arguments {
             if let Some((_, file)) = arg.split_once("=@")
@@ -232,6 +227,48 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
     copy_tree(&root.join("licenses"), &runtime.join("licenses"))?;
     println!("Imported {} pinned Windows strategies", catalog.len());
     Ok(())
+}
+
+fn flowseal_archive(root: &Path, source: Option<(&str, &str)>) -> Result<PathBuf> {
+    let lock: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("resources/upstream.lock.json"))?)?;
+    let (url, digest) = match source {
+        Some(source) => source,
+        None => (
+            lock["flowseal"]["url"]
+                .as_str()
+                .context("lock: flowseal.url")?,
+            lock["flowseal"]["sha256"]
+                .as_str()
+                .context("lock: flowseal.sha256")?,
+        ),
+    };
+    let digest = digest.to_ascii_lowercase();
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Flowseal SHA-256 must be 64 hex characters");
+    }
+    let work = root.join("work");
+
+    // One cache file per archive digest, so a pinned and a newer release never collide.
+    let archive = work.join(format!("flowseal-{}.tar.gz", &digest[..16]));
+    download(url, &archive, &digest)?;
+    Ok(archive)
+}
+
+fn compile_strategies(source: &Path) -> Result<Vec<zapret_core::Strategy>> {
+    let mut batches = Vec::new();
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let name = entry.file_name().into_string().ok().unwrap_or_default();
+        if name.starts_with("general") && name.ends_with(".bat") && entry.file_type()?.is_file() {
+            batches.push((name, fs::read(entry.path())?));
+        }
+    }
+    compiler::compile_catalog(
+        batches
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+    )
 }
 
 /// Reuse a cached archive if present; the digest is always checked.

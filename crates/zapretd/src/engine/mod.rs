@@ -3,6 +3,8 @@ use anyhow::Result;
 use std::{future::Future, path::Path};
 use zapret_core::{Capabilities, Strategy};
 
+#[cfg(target_os = "linux")]
+pub mod nfqws;
 #[cfg(windows)]
 pub mod winws;
 
@@ -24,13 +26,16 @@ pub trait Engine: Send {
     ) -> impl Future<Output = Result<()>> + Send;
     fn stop(&mut self) -> Result<()>;
     fn is_ready(&mut self) -> Result<EngineState>;
+    fn domains_changed(&mut self, _: &Path) -> Result<()> {
+        Ok(())
+    }
     fn cleanup(&mut self) -> Result<()>;
 }
 
 /// Unsupported platforms must fail rather than simulate a running engine.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct UnsupportedEngine;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Engine for UnsupportedEngine {
     const PLATFORM: &'static str = std::env::consts::OS;
     const NAME: &'static str = "unsupported";
@@ -52,4 +57,31 @@ impl Engine for UnsupportedEngine {
     fn cleanup(&mut self) -> Result<()> {
         anyhow::bail!("Платформа не поддерживается")
     }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+// Cygwin binaries reliably inherit pipes. Drain both streams even when logging
+// fails, and bound the on-disk diagnostic data independently of engine output.
+pub(super) fn capture_output<R: std::io::Read + Send + 'static>(
+    mut input: R,
+    log: std::sync::Arc<std::sync::Mutex<std::fs::File>>,
+) {
+    std::thread::spawn(move || {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut bytes = [0u8; 4096];
+        loop {
+            let n = match input.read(&mut bytes) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            if let Ok(mut file) = log.lock() {
+                if file.metadata().map(|m| m.len()).unwrap_or(0) + n as u64 > 2 * 1024 * 1024 {
+                    let _ = file.set_len(0);
+                    let _ = file.seek(SeekFrom::Start(0));
+                    let _ = file.write_all(b"[Older engine output truncated]\n");
+                }
+                let _ = file.write_all(&bytes[..n]);
+            }
+        }
+    });
 }

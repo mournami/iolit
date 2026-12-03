@@ -12,6 +12,7 @@ use zapret_core::{ipc::request_command, redact::redact, *};
 /// Enough for the tail of a log; keeps the report small enough to send.
 const MAX_FILE: usize = 32 * 1024;
 
+#[cfg(not(target_os = "linux"))]
 pub async fn build() -> String {
     let mut out = String::new();
     let now = SystemTime::now()
@@ -58,6 +59,30 @@ pub async fn build() -> String {
     redact(&out, &domains)
 }
 
+/// Linux uses the daemon's report allowlist and public system metadata.
+#[cfg(target_os = "linux")]
+pub async fn build() -> String {
+    let mut out = String::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    section(
+        &mut out,
+        "Iolit",
+        format!("Версия приложения: {VERSION}\nВремя (unix): {now}"),
+    );
+    local_facts(&mut out, None).await;
+    match request_command::<Report>(DaemonCommand::Report).await {
+        Ok(report) => section(&mut out, "Служба: отчёт", pretty(&report)),
+        Err(e) => section(
+            &mut out,
+            "Служба: отчёт",
+            format!("Служба не ответила: {e:#}"),
+        ),
+    }
+    redact(&out, &[])
+}
+
 fn section(out: &mut String, title: &str, body: impl AsRef<str>) {
     out.push_str(&format!(
         "===== {title} =====\n{}\n\n",
@@ -82,6 +107,7 @@ fn tail(path: &Path) -> String {
 
 /// The service keeps the engine log in its data folder, which an ordinary
 /// user may not be allowed to read.
+#[cfg(not(target_os = "linux"))]
 fn read_engine_log(install: Option<&Path>) -> String {
     let (Some(data), Some(install)) = (std::env::var_os("ProgramData"), install) else {
         return "Папка данных не найдена.".into();
@@ -165,7 +191,13 @@ async fn local_facts(out: &mut String, install: Option<&Path>) {
     );
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+async fn local_facts(out: &mut String, _install: Option<&Path>) {
+    section(out, "Linux", tail(Path::new("/etc/os-release")));
+    section(out, "Ядро", tail(Path::new("/proc/sys/kernel/osrelease")));
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 async fn local_facts(out: &mut String, _install: Option<&Path>) {
     section(
         out,

@@ -24,3 +24,8 @@ catalog with `strategies.json`, then checks catalog loading, payload-path
 resolution (including spaces), user-list substitution and final argv. It creates
 empty temporary payload files; it does not run winws. CI also runs `zbuild` against
 the real pinned archive and compares the resulting `strategies.json` byte for byte.
+
+The Linux fixture `nfqws-argv.json` records the same compiled profiles after
+removing capture flags, resolving bundle files and overlaying user domains.
+It includes TCP/UDP capture port ranges for nftables. The Linux golden test
+starts with every pinned batch input and compares all 22 translated profiles.

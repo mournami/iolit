@@ -1,6 +1,6 @@
 //! Signed strategy bundles: archive and manifest, signature, the client-side check
 //! and release notes. The production key only ever comes from the environment.
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use std::{
@@ -19,13 +19,18 @@ pub const UNSIGNED_MANIFEST: &str = "manifest.unsigned.json";
 /// Bundle contents: the prepared Windows runtime and licenses. The empty
 /// `*-user.txt` placeholders stay in: strategies reference them with `=@`, which
 /// must resolve. Real user domains live in service data and are never bundled.
-fn bundle_files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
+fn bundle_files(root: &Path, platform: &str) -> Result<BTreeMap<String, PathBuf>> {
     let runtime = root.join("resources/runtime");
     let mut files = BTreeMap::new();
-    bundle::walk(&runtime.join("windows"), "windows", &mut files)?;
-    bundle::walk(&runtime.join("licenses"), "licenses", &mut files)?;
-    if !files.contains_key("windows/strategies.json") {
-        bail!("No prepared runtime: run `zbuild prepare-windows` first");
+    bundle::walk(&runtime.join(platform), platform, &mut files)?;
+    let licenses = if platform == "linux" {
+        root.join("licenses")
+    } else {
+        runtime.join("licenses")
+    };
+    bundle::walk(&licenses, "licenses", &mut files)?;
+    if !files.contains_key(&format!("{platform}/strategies.json")) {
+        bail!("No prepared runtime: run `zbuild prepare-{platform}` first");
     }
     Ok(files)
 }
@@ -40,10 +45,24 @@ fn archive(files: &BTreeMap<String, PathBuf>) -> Result<Vec<u8>> {
 
 /// Writes `bundle-<version>.tar.gz` and the unsigned manifest into `out`.
 pub fn bundle(root: &Path, version: &str, flowseal: &str, out: &Path) -> Result<Manifest> {
+    platform_bundle(root, version, flowseal, out, "windows")
+}
+
+pub fn platform_bundle(
+    root: &Path,
+    version: &str,
+    flowseal: &str,
+    out: &Path,
+    platform: &str,
+) -> Result<Manifest> {
+    ensure!(
+        matches!(platform, "windows" | "linux"),
+        "Unsupported bundle platform"
+    );
     if !bundle::valid_version(version) {
         bail!("Invalid bundle version {version:?}; expected e.g. 2026.11.11.1200");
     }
-    let files = bundle_files(root)?;
+    let files = bundle_files(root, platform)?;
     let bytes = archive(&files)?;
     let mut hashes = Vec::new();
     for (path, source) in &files {
@@ -57,7 +76,11 @@ pub fn bundle(root: &Path, version: &str, flowseal: &str, out: &Path) -> Result<
         version: version.to_owned(),
         flowseal: flowseal.to_owned(),
         archive: FileHash {
-            path: format!("bundle-{version}.tar.gz"),
+            path: if platform == "windows" {
+                format!("bundle-{version}.tar.gz")
+            } else {
+                format!("bundle-linux-{version}.tar.gz")
+            },
             sha256: bundle::sha256_hex(&bytes),
         },
         files: hashes,
@@ -308,6 +331,34 @@ mod tests {
     }
 
     #[test]
+    fn linux_bundle_signs_and_verifies_with_the_existing_key() {
+        let project = project();
+        let runtime = project.path().join("resources/runtime/linux");
+        write(&runtime.join("strategies.json"), b"[]");
+        write(&runtime.join("bin/fake.bin"), b"fake");
+        write(&project.path().join("licenses/Flowseal-MIT.txt"), b"notice");
+        let out = project.path().join("linux-release");
+        let manifest = platform_bundle(project.path(), "1", "1.10.4", &out, "linux").unwrap();
+        assert_eq!(manifest.archive.path, "bundle-linux-1.tar.gz");
+        assert!(
+            manifest
+                .files
+                .iter()
+                .all(|f| !f.path.starts_with("windows/"))
+        );
+        let payload = fs::read(out.join(UNSIGNED_MANIFEST)).unwrap();
+        let signed = serde_json::to_vec(&sign(&payload, &test_key()).unwrap()).unwrap();
+        let verified = verify(
+            &signed,
+            &public_key(&test_key()),
+            &fs::read(out.join(&manifest.archive.path)).unwrap(),
+            &project.path().join("client-linux"),
+        )
+        .unwrap();
+        assert_eq!(verified, manifest);
+    }
+
+    #[test]
     fn client_accepts_valid_bundle() {
         let (project, manifest, archive, envelope) = built();
         let dest = project.path().join("client");
@@ -338,7 +389,7 @@ mod tests {
         // A different archive than the signed one.
         let windows = project.path().join("resources/runtime/windows");
         fs::write(windows.join("bin/winws.exe"), b"malware").unwrap();
-        let swapped = archive(&bundle_files(project.path()).unwrap()).unwrap();
+        let swapped = archive(&bundle_files(project.path(), "windows").unwrap()).unwrap();
         assert!(verify(&envelope, &key, &swapped, &dest).is_err());
         // A file replaced after extraction.
         fs::create_dir_all(&dest).unwrap();

@@ -169,13 +169,15 @@
             <span class="svc-detail" class:bad-text={row.status === 'bad'}
               >{row.status === 'bad' && row.result?.detail ? row.result.detail : row.hint}</span
             >
-            <span class="state {row.status}"><i></i>{labels[row.status]}</span>
+            <span class="state {row.status}"><i></i>{row.id === 'youtube' && row.status === 'ok' ? 'Страница доступна' : labels[row.status]}</span>
             <span class="lat num">
               {#if row.result?.ok}{row.result.latency_ms}<small>мс</small>{:else}<span class="dash">—</span>{/if}
             </span>
           </li>
         {/each}
       </ul>
+
+      <p class="sub check-scope">YouTube: проверяется главная страница по HTTPS. Воспроизведение видео не проверяется.</p>
 
       {#if dnsWarning}
         <div class="alert warn dns-hint">
@@ -190,6 +192,8 @@
             </button>
           {:else if secureDns?.enabled}
             <p>Защищённый DNS включён. Если предупреждение осталось, проверьте ещё раз через минуту.</p>
+          {:else if service?.platform === 'linux'}
+            <p>Системный DNS не находит адрес сайта. Проверьте DNS в настройках подключения или systemd-resolved.</p>
           {:else}
             <p>
               В этой версии Windows защищённый DNS для всей системы недоступен. Включите его в браузере: Chrome и Edge
@@ -330,6 +334,9 @@
     gap: 2px;
     margin: 0 -8px;
     list-style: none;
+  }
+  .check-scope {
+    margin-top: 10px;
   }
   .svc-row {
     display: grid;

@@ -24,7 +24,7 @@
   );
   const dnsLine = $derived(
     !dns?.supported
-      ? 'Для всей системы есть только в Windows 11'
+      ? app.service?.platform === 'linux' ? 'Настраивается в подключении или systemd-resolved' : 'Для всей системы есть только в Windows 11'
       : dns.enabled
         ? `${dns.provider ?? 'Публичный DNS'} через HTTPS`
         : 'Адреса сайтов отдаёт провайдер',

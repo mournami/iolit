@@ -1,5 +1,5 @@
 //! Existing winws process and Job Object lifecycle, moved from service.rs.
-use super::{Engine, EngineState};
+use super::{Engine, EngineState, capture_output};
 use crate::logging::log_tail;
 use anyhow::{Context, Result, bail};
 use std::{
@@ -21,31 +21,6 @@ use windows_sys::Win32::{
     },
 };
 use zapret_core::{Capabilities, Strategy, strategy};
-// Cygwin binaries reliably inherit pipes. Drain both streams even when logging
-// fails, and bound the on-disk diagnostic data independently of engine output.
-fn capture_output<R: std::io::Read + Send + 'static>(
-    mut input: R,
-    log: Arc<std::sync::Mutex<std::fs::File>>,
-) {
-    std::thread::spawn(move || {
-        use std::io::{Seek, SeekFrom, Write};
-        let mut bytes = [0u8; 4096];
-        loop {
-            let n = match input.read(&mut bytes) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            if let Ok(mut file) = log.lock() {
-                if file.metadata().map(|m| m.len()).unwrap_or(0) + n as u64 > 2 * 1024 * 1024 {
-                    let _ = file.set_len(0);
-                    let _ = file.seek(SeekFrom::Start(0));
-                    let _ = file.write_all(b"[Older engine output truncated]\n");
-                }
-                let _ = file.write_all(&bytes[..n]);
-            }
-        }
-    });
-}
 
 struct Job(HANDLE);
 unsafe impl Send for Job {}

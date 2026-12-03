@@ -1,7 +1,7 @@
 name: Desktop build and checks
 on:
   push:
-    branches: [master, main, codex/desktop-app]
+    branches: [master, main, codex/desktop-app, linux]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -128,6 +128,72 @@ jobs:
         with:
           name: Iolit-Windows-x64-DEVELOPMENT
           path: outputs/Iolit-Setup.exe
+          if-no-files-found: error
+  linux:
+    # Static service/CLI, isolated packet engine checks and native installer checks.
+    name: Linux service and packet engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-unknown-linux-musl
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-linux-rust-${{ hashFiles('Cargo.lock') }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools socat nftables python3
+      - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl --all-targets --locked -- -D warnings
+      - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
+      - run: python3 -m unittest discover -s scripts/tests
+      - name: Check installer in isolated root namespaces
+        run: sudo sh scripts/check_linux_installer.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Prepare GTK desktop build
+        run: |
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+          npm ci
+      - name: Build the Linux archive
+        run: sh scripts/build_linux.sh --gui
+      - name: Run the service, query it over the socket, stop it
+        run: |
+          set -eu
+          sudo tar --no-same-owner -xzf outputs/iolit-linux-x86_64-development.tar.gz -C /opt
+          sudo groupadd --system iolit
+          sudo usermod -aG iolit "$USER"
+          sudo sh -c '/opt/iolit/bin/zapretd > /tmp/zapretd.log 2>&1 & echo $! > /tmp/zapretd.pid'
+          for i in $(seq 50); do [ -S /run/iolit/iolit.sock ] && break; sleep 0.2; done
+          sudo stat -c '%n %U:%G %a' /run/iolit /run/iolit/iolit.sock /var/lib/iolit
+          # usermod applies to new logins; sg runs the client with the new group.
+          reply=$(sg iolit -c "printf '%s\n' '{\"cmd\":\"snapshot\"}' | socat -t 20 - UNIX-CONNECT:/run/iolit/iolit.sock")
+          jq -e '.ok and (.data.service.platform == "linux") and (.data.strategies | length > 0)' <<< "$reply"
+          sg iolit -c '/opt/iolit/bin/iolitctl status --json' | jq -e '.ok and .data.service.platform == "linux"'
+          # Without the group the socket must refuse.
+          if sudo -u nobody socat -t 5 - UNIX-CONNECT:/run/iolit/iolit.sock < /dev/null; then
+            echo 'nobody connected to the socket'; exit 1
+          fi
+          sudo kill -TERM "$(cat /tmp/zapretd.pid)"
+          for i in $(seq 50); do sudo kill -0 "$(cat /tmp/zapretd.pid)" 2>/dev/null || break; sleep 0.2; done
+          test ! -e /run/iolit/iolit.sock
+          cat /tmp/zapretd.log
+      - run: sudo sh scripts/check_linux_engine.sh /opt/iolit
+      - name: Verify native systemd installation, upgrade, rollback and removal
+        run: |
+          sudo rm -rf /opt/iolit /var/lib/iolit
+          sudo groupdel iolit
+          tar -xzf outputs/iolit-linux-x86_64-development.tar.gz -C outputs
+          sudo sh scripts/check_linux_systemd_install.sh outputs/iolit
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Iolit-Linux-x86_64-DEVELOPMENT
+          path: outputs/iolit-linux-x86_64-development.tar.gz
           if-no-files-found: error
   macos:
     name: Optional frozen macOS package

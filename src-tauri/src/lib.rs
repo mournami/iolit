@@ -102,8 +102,12 @@ async fn open_telegram() -> ApiResult<()> {
         command.arg("url.dll,FileProtocolHandler");
         command
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     let mut command = tokio::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "linux")]
+    let mut command = tokio::process::Command::new("xdg-open");
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    return Err("Открытие Telegram на этой платформе недоступно".into());
     let status = command.arg(link).status().await.map_err(msg)?;
     if !status.success() {
         return Err(
@@ -168,7 +172,12 @@ async fn install_service(app: tauri::AppHandle) -> ApiResult<()> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        Err("Установите службу из распакованного архива командой sudo ./install.sh. После добавления в группу iolit перелогиньтесь.".into())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = app;
         Err("Запустите установщик Iolit от имени администратора, чтобы установить службу.".into())

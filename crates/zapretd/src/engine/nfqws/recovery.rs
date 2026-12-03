@@ -1,0 +1,219 @@
+//! Root-owned generation markers identify resources left by an interrupted service.
+use super::nft;
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::fs::MetadataExt,
+    },
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+
+const STATE: &str = "nfqws-owner.json";
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Owner {
+    token: String,
+    device: u64,
+    inode: u64,
+}
+
+impl Owner {
+    pub fn new(engine: &Path, data: &Path) -> Result<Self> {
+        let mut random = [0; 16];
+        getrandom::fill(&mut random)?;
+        let meta = fs::metadata(engine)?;
+        let owner = Self {
+            token: hex::encode(random),
+            device: meta.dev(),
+            inode: meta.ino(),
+        };
+        let fresh = data.join("nfqws-owner.new");
+        fs::write(&fresh, serde_json::to_vec(&owner)?)?;
+        fs::rename(fresh, data.join(STATE))?;
+        Ok(owner)
+    }
+    pub fn pidfile(&self, data: &Path) -> PathBuf {
+        data.join(format!("nfqws-{}.pid", self.token))
+    }
+    pub fn rules(&self, rules: &str) -> String {
+        rules.replacen(
+            "create table inet iolit\n",
+            &format!(
+                "create table inet iolit {{ comment \"iolit:{}\"; }}\n",
+                self.token
+            ),
+            1,
+        )
+    }
+    pub fn remove_table(&self) -> Result<()> {
+        let output = Command::new("nft")
+            .args(["-j", "list", "tables"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "Не удалось проверить таблицы nftables: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let tables: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        if !tables["nftables"]
+            .as_array()
+            .context("Нет списка таблиц nftables")?
+            .iter()
+            .any(|v| v["table"]["name"] == "iolit" && v["table"]["family"] == "inet")
+        {
+            return Ok(());
+        }
+        let output = Command::new("nft")
+            .args(["-j", "list", "table", "inet", "iolit"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "Не удалось проверить владельца inet iolit"
+        );
+        let table: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        let expected = format!("iolit:{}", self.token);
+        let ours = table["nftables"]
+            .as_array()
+            .context("Нет таблицы nftables")?
+            .iter()
+            .any(|v| v["table"]["comment"] == expected);
+        // An existing table may belong to another program or generation.
+        if ours {
+            nft("delete table inet iolit\n")?;
+        }
+        Ok(())
+    }
+    pub fn remove_record(&self, data: &Path) -> Result<()> {
+        for file in [self.pidfile(data), data.join(STATE)] {
+            match fs::remove_file(file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+    fn matches(&self, proc: &Path, pid_arg: &[u8]) -> bool {
+        let Ok(meta) = fs::metadata(proc.join("exe")) else {
+            return false;
+        };
+        meta.dev() == self.device
+            && meta.ino() == self.inode
+            && fs::read(proc.join("cmdline"))
+                .is_ok_and(|args| args.split(|b| *b == 0).any(|a| a == pid_arg))
+    }
+    async fn terminate_leftovers(&self, data: &Path) -> Result<()> {
+        let arg = format!("--pidfile={}", self.pidfile(data).display());
+        for entry in fs::read_dir("/proc")? {
+            let entry = entry?;
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+                continue;
+            };
+            // A pidfd pins the process identity even if its numeric PID is reused.
+            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+            if fd < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() == Some(libc::ESRCH) {
+                    continue;
+                }
+                return Err(error.into());
+            }
+            let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+            if !self.matches(&entry.path(), arg.as_bytes()) {
+                continue;
+            }
+            let killed = unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    fd.as_raw_fd(),
+                    libc::SIGKILL,
+                    std::ptr::null::<libc::siginfo_t>(),
+                    0,
+                )
+            };
+            if killed < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let mut poll = libc::pollfd {
+                fd: fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            for _ in 0..100 {
+                let ready = unsafe { libc::poll(&mut poll, 1, 0) };
+                if ready > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            ensure!(
+                poll.revents & libc::POLLIN != 0,
+                "Не удалось остановить прежний nfqws"
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(super) async fn recover(data: &Path) -> Result<()> {
+    let bytes = match fs::read(data.join(STATE)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let owner: Owner = serde_json::from_slice(&bytes)?;
+    ensure!(
+        owner.token.len() == 32 && owner.token.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Некорректная запись владельца nfqws"
+    );
+    owner.remove_table()?;
+    owner.terminate_leftovers(data).await?;
+    owner.remove_record(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Child, Stdio};
+
+    struct Process(Child);
+    impl Drop for Process {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn process(arg: &str) -> Process {
+        Process(
+            Command::new("/bin/sh")
+                .args(["-c", "read answer", arg])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn recovery_kills_only_the_registered_generation() {
+        let data = tempfile::tempdir().unwrap();
+        let owner = Owner::new(Path::new("/bin/sh"), data.path()).unwrap();
+        let arg = format!("--pidfile={}", owner.pidfile(data.path()).display());
+        let ours = process(&arg);
+        let mut other = process("--pidfile=/unrelated");
+        assert!(owner.matches(
+            &PathBuf::from(format!("/proc/{}", ours.0.id())),
+            arg.as_bytes()
+        ));
+        assert!(!owner.matches(
+            &PathBuf::from(format!("/proc/{}", other.0.id())),
+            arg.as_bytes()
+        ));
+        owner.terminate_leftovers(data.path()).await.unwrap();
+        assert!(other.0.try_wait().unwrap().is_none());
+    }
+}

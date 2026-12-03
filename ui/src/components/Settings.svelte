@@ -127,7 +127,7 @@
           <h2 class="row-k">Защищённый DNS</h2>
           <p class="row-d">
             {#if !dns?.supported}
-              Для всей системы есть только в Windows 11. Включите безопасный DNS в браузере.
+              {app.service?.platform === 'linux' ? 'Настройте DNS в подключении или systemd-resolved.' : 'Для всей системы есть только в Windows 11. Включите безопасный DNS в браузере.'}
             {:else if dns.enabled}
               Адреса сайтов приходят через HTTPS от {dns.provider ?? 'публичного DNS'}. Выключение вернёт прежние настройки.
             {:else}
@@ -337,7 +337,7 @@
           {app.domains.length}
           {plural(app.domains.length, 'домен', 'домена', 'доменов')} в вашем списке, общий список не меняется
         </p>
-        <div class="scroll-host" use:scrollbars>
+        <div class="domains-scroll scroll-host" use:scrollbars>
           <ul class="domains">
             {#each app.domains as d (d)}
               <li class:fresh={d === app.lastDomain}>
@@ -513,6 +513,7 @@
   }
   .field-row input {
     flex: 1;
+    min-width: 0;
   }
   .count {
     padding: 0 20px 12px;
@@ -524,12 +525,18 @@
     max-height: 264px;
     overflow: hidden auto;
   }
+  .domains-scroll {
+    margin: 0 20px;
+    border-radius: 8px;
+    overflow: hidden;
+    min-width: 0;
+  }
   .domains li {
     display: flex;
     align-items: center;
     gap: 10px;
     min-height: 44px;
-    padding: 0 14px 0 20px;
+    padding: 0 8px 0 12px;
     font-size: 14px;
   }
   .domains li.fresh {
@@ -541,8 +548,13 @@
     overflow-wrap: anywhere;
   }
   .fresh-tag {
+    flex: none;
+    white-space: nowrap;
     font-size: 12px;
     color: var(--g-text);
+  }
+  .domains .icon-btn {
+    flex: none;
   }
 
   .log-scroll {

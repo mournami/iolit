@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Iolit
+Comment=Управление обходом DPI
+Exec=/opt/iolit/bin/iolit-gui
+Icon=iolit
+Terminal=false
+Categories=Network;
+StartupNotify=true
+StartupWMClass=io.zapret.desktop

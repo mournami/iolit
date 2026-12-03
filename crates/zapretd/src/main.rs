@@ -2,7 +2,15 @@
 fn main() -> anyhow::Result<()> {
     zapretd::platform::windows::entry()
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn main() -> anyhow::Result<()> {
-    anyhow::bail!("Платформа не поддерживается. zapretd фазы 0 работает только на Windows.")
+    match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => zapretd::platform::linux::entry(),
+        [arg] if arg == "--cleanup" => zapretd::platform::linux::cleanup(),
+        _ => anyhow::bail!("usage: zapretd [--cleanup]"),
+    }
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn main() -> anyhow::Result<()> {
+    anyhow::bail!("Платформа не поддерживается. zapretd работает на Windows и Linux.")
 }
