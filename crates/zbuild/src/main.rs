@@ -195,6 +195,10 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
     for name in ["bin", "lists"] {
         copy_tree(&source.join(name), &target.join(name))?;
     }
+    // Flowseal 2.0 (zapret2): the Lua scripts winws2 loads with --lua-init.
+    if source.join("lua").is_dir() {
+        copy_tree(&source.join("lua"), &target.join("lua"))?;
+    }
     for name in USER_LISTS {
         fs::OpenOptions::new()
             .create(true)
@@ -205,7 +209,7 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
     let catalog = compile_strategies(&source)?;
     for strategy in &catalog {
         for arg in &strategy.arguments {
-            if let Some((_, file)) = arg.split_once("=@")
+            if let Some((_, _, file)) = zapret_core::strategy::bundle_file(arg)
                 && !target.join(file).is_file()
             {
                 bail!("Missing payload: {arg}");
@@ -264,10 +268,17 @@ fn compile_strategies(source: &Path) -> Result<Vec<zapret_core::Strategy>> {
             batches.push((name, fs::read(entry.path())?));
         }
     }
-    compiler::compile_catalog(
+    // Flowseal 2.0 strategies take settings from service.bat; read as text.
+    let service = match fs::read(source.join("service.bat")) {
+        Ok(bytes) => compiler::ServiceSettings::parse(&bytes)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(e.into()),
+    };
+    compiler::compile_catalog_with(
         batches
             .iter()
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+        &service,
     )
 }
 

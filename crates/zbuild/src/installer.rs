@@ -28,10 +28,15 @@ fn files(root: &Path, app: &Path, service: &Path) -> Result<BTreeMap<String, Pat
     if !root.join("LICENSE").is_file() {
         bail!("No LICENSE in {}", root.display());
     }
-    for required in [
-        "runtime/windows/strategies.json",
+    // winws for Flowseal 1.x, winws2 (zapret2) for 2.x.
+    let engine = [
         "runtime/windows/bin/winws.exe",
-    ] {
+        "runtime/windows/bin/winws2.exe",
+    ]
+    .into_iter()
+    .find(|exe| files.contains_key(*exe))
+    .unwrap_or("runtime/windows/bin/winws.exe");
+    for required in ["runtime/windows/strategies.json", engine] {
         if !files.contains_key(required) {
             bail!("No prepared runtime ({required}): run `zbuild prepare-windows` first");
         }

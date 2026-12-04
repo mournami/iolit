@@ -5,6 +5,49 @@ use std::{
     path::{Component, Path},
 };
 
+/// The Windows packet engine a strategy is written for. Flowseal 2.0 moved
+/// from zapret's `winws` to zapret2's `winws2`, whose strategies are Lua
+/// calls; the two do not understand each other's options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsEngine {
+    Winws,
+    Winws2,
+}
+
+impl WindowsEngine {
+    /// The executable in the bundle's `bin` folder.
+    pub fn file(self) -> &'static str {
+        match self {
+            Self::Winws => "winws.exe",
+            Self::Winws2 => "winws2.exe",
+        }
+    }
+}
+
+/// Which engine runs `strategy`: zapret2 strategies always load Lua.
+pub fn windows_engine(strategy: &Strategy) -> WindowsEngine {
+    if strategy
+        .arguments
+        .iter()
+        .any(|a| a.starts_with("--lua-init=") || a.starts_with("--lua-desync="))
+    {
+        WindowsEngine::Winws2
+    } else {
+        WindowsEngine::Winws
+    }
+}
+
+/// A bundle file an argument names: `(option, engine prefix, path)`.
+/// `--hostlist=@lists/a.txt` names `lists/a.txt`; `--lua-init=@@lua/x.lua`
+/// names `lua/x.lua`, and winws2 gets it as `--lua-init=@<path>`.
+pub fn bundle_file(arg: &str) -> Option<(&str, &str, &str)> {
+    let (flag, file) = arg.split_once("=@")?;
+    Some(match file.strip_prefix('@') {
+        Some(file) => (flag, "@", file),
+        None => (flag, "", file),
+    })
+}
+
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 100
@@ -83,7 +126,7 @@ pub fn resolve_arguments(strategy: &Strategy, root: &Path) -> Result<Vec<String>
         .arguments
         .iter()
         .map(|arg| {
-            if let Some((flag, file)) = arg.split_once("=@") {
+            if let Some((flag, prefix, file)) = bundle_file(arg) {
                 let path = Path::new(file);
                 if path
                     .components()
@@ -103,7 +146,7 @@ pub fn resolve_arguments(strategy: &Strategy, root: &Path) -> Result<Vec<String>
                 } else {
                     path.into_owned()
                 };
-                Ok(format!("{flag}={rendered}"))
+                Ok(format!("{flag}={prefix}{rendered}"))
             } else {
                 Ok(arg.clone())
             }
@@ -178,6 +221,41 @@ mod tests {
             "xn--e1afmkfd.xn--p1ai"
         );
     }
+    #[test]
+    fn lua_files_keep_the_engine_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("lua")).unwrap();
+        std::fs::write(dir.path().join("lua/blobs.lua"), "").unwrap();
+        let s = Strategy {
+            id: "test".into(),
+            name: String::new(),
+            description: String::new(),
+            supported: true,
+            arguments: vec![
+                "--lua-init=@@lua/blobs.lua".into(),
+                "--lua-desync=fake:blob=quic_google".into(),
+            ],
+        };
+        let args = resolve_arguments(&s, dir.path()).unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        assert_eq!(
+            args[0],
+            format!("--lua-init=@{}", root.join("lua/blobs.lua").display())
+        );
+        assert_eq!(args[1], "--lua-desync=fake:blob=quic_google");
+        assert_eq!(windows_engine(&s), WindowsEngine::Winws2);
+        assert_eq!(
+            bundle_file("--hostlist=@lists/a.txt"),
+            Some(("--hostlist", "", "lists/a.txt"))
+        );
+        assert_eq!(bundle_file("--blob=zero4:0x00"), None);
+        let escape = Strategy {
+            arguments: vec!["--lua-init=@@../outside.lua".into()],
+            ..s
+        };
+        assert!(resolve_arguments(&escape, dir.path()).is_err());
+    }
+
     #[test]
     fn paths_cannot_escape_bundle() {
         let dir = tempfile::tempdir().unwrap();

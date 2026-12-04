@@ -1,0 +1,131 @@
+{
+  "version": "2.0.0",
+  "url": "https://github.com/Flowseal/zapret-discord-youtube/releases/download/2.0.0/zapret-discord-youtube-2.0.0.tar.gz",
+  "archive_sha256": "9227bf569827cb7deb9b36a0fcc63f1616539d252b3e18d1a1307e9c3f2366e3",
+  "service": {
+    "file": "service.bat",
+    "sha256": "b3882e9b22b4015c0415cf7a6541a9c9378e4e86f43ed3a3f82c5cf396f01acb"
+  },
+  "sources": [
+    {
+      "id": "general",
+      "file": "general.bat",
+      "sha256": "7d0a422c1bee10439d3c53c10941b66c950a911aefb6001095049271fd4b1a87"
+    },
+    {
+      "id": "general-alt",
+      "file": "general (ALT).bat",
+      "sha256": "8f11f6d22acf89ce50976af337f6bd95cc9824f1a759f5f0bb0579112651cfa4"
+    },
+    {
+      "id": "general-alt10",
+      "file": "general (ALT10).bat",
+      "sha256": "481e84ce4d984776e80f4891f641baff31c1bc419e0e23f2f1fe490b4db0be75"
+    },
+    {
+      "id": "general-alt11",
+      "file": "general (ALT11).bat",
+      "sha256": "6db1cfc1f8f8df54e697d4443098353d39a30eb162205f13f09240d85a89e5d8"
+    },
+    {
+      "id": "general-alt12",
+      "file": "general (ALT12).bat",
+      "sha256": "5a0dce4d45e648a975d70fc59836af8b673dd35e286fd49e873cc0f4f4ac5130"
+    },
+    {
+      "id": "general-alt13",
+      "file": "general (ALT13).bat",
+      "sha256": "e27d3f80ef70b1400f835e2a9154a0e2c6cad16d3f51675f7ce784c3dd68eeb3"
+    },
+    {
+      "id": "general-alt14",
+      "file": "general (ALT14).bat",
+      "sha256": "1a9c7749c351172a28905b14831ef8b34165b7ac2a0c6d23d546fa5f26216dc4"
+    },
+    {
+      "id": "general-alt2",
+      "file": "general (ALT2).bat",
+      "sha256": "0566575608278531fa55d7307bf4f86e760705659c1591a1ced4e1cd9d94db72"
+    },
+    {
+      "id": "general-alt3",
+      "file": "general (ALT3).bat",
+      "sha256": "9c514ef7dc72f3966702a37e54a1dc9d1c400b92d11acd16cf23897747e6a6a2"
+    },
+    {
+      "id": "general-alt4",
+      "file": "general (ALT4).bat",
+      "sha256": "245b62caea17eb66b69e547f792e80104422da4e3433aa36904e1431db9957ae"
+    },
+    {
+      "id": "general-alt5",
+      "file": "general (ALT5).bat",
+      "sha256": "db8a972f865bc8012bdd3dfca5b511a29437ef7ce365fd814e940d2e4fe79d2e"
+    },
+    {
+      "id": "general-alt6",
+      "file": "general (ALT6).bat",
+      "sha256": "348423cf91aeb5b8426f5eb9f9503af924e3be3f49c3c01c73461a742943972f"
+    },
+    {
+      "id": "general-alt7",
+      "file": "general (ALT7).bat",
+      "sha256": "95c1bf112a161753d43529bbf3483194674fa139d49e704ec6e6400a31c4792d"
+    },
+    {
+      "id": "general-alt8",
+      "file": "general (ALT8).bat",
+      "sha256": "b2c40a42a8a1af9bcc424e9a6c5faf01e33fba195472c1fdbca8fdd47167adea"
+    },
+    {
+      "id": "general-alt9",
+      "file": "general (ALT9).bat",
+      "sha256": "ad9c994b5f300afbc14a2490976dd9e8ef2e0a172ded49ec699ae898ea8719dc"
+    },
+    {
+      "id": "general-exp",
+      "file": "general (EXP).bat",
+      "sha256": "54d193b6b622d13433c1e1a61d149cc617107bf7639d044197fe468619627a63"
+    },
+    {
+      "id": "general-fake-tls-auto",
+      "file": "general (FAKE TLS AUTO).bat",
+      "sha256": "127706667983a32ab6825555ca6ebfbd2e1e34382f5fcbc74f8e880936a912ae"
+    },
+    {
+      "id": "general-fake-tls-auto-alt",
+      "file": "general (FAKE TLS AUTO ALT).bat",
+      "sha256": "aef1ea54f442da93d49f970c597cd22f05930d4368aae655b8560a60beb7ab0a"
+    },
+    {
+      "id": "general-fake-tls-auto-alt2",
+      "file": "general (FAKE TLS AUTO ALT2).bat",
+      "sha256": "b5ed9b29ffc91647eb69409928a8b7a821a2e45af107acdc3aab114c4b2dc7eb"
+    },
+    {
+      "id": "general-fake-tls-auto-alt3",
+      "file": "general (FAKE TLS AUTO ALT3).bat",
+      "sha256": "76b12ba286e0d1fc0c71a0f784f74186c02c2cef5e8dc8ebf3aab21d5fd8add4"
+    },
+    {
+      "id": "general-fake-tls-auto-alt4",
+      "file": "general (FAKE TLS AUTO ALT4).bat",
+      "sha256": "994789d2858aa4bc38d1748e7e12b534c41b4390da74812bb93b018e6ca6cb1b"
+    },
+    {
+      "id": "general-simple-fake",
+      "file": "general (SIMPLE FAKE).bat",
+      "sha256": "471ed71ca522e7fd1176d34b35db19d009113d092893e3881d0f0e9925380810"
+    },
+    {
+      "id": "general-simple-fake-alt",
+      "file": "general (SIMPLE FAKE ALT).bat",
+      "sha256": "92dbd5401cdde5caca6240e6ba2bfcf49c8920d5ff6a2d790c2870bc39faecfd"
+    },
+    {
+      "id": "general-simple-fake-alt2",
+      "file": "general (SIMPLE FAKE ALT2).bat",
+      "sha256": "fad5a7f84fdc7457d04e03c7672a823d03d861ccf2df869aac07fe8038e80581"
+    }
+  ]
+}
