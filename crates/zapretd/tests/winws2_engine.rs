@@ -1,57 +1,87 @@
 #![cfg(windows)]
 //! Starts the real zapret2 engine (`winws2.exe`) from a prepared Flowseal 2.x
-//! runtime with every strategy and with composites of them. `--interpreter`
-//! parses the options, loads the blobs, runs the Lua init scripts and checks
-//! that every `--lua-desync` function exists, without opening WinDivert
-//! (`--intercept=0` would still open it on Windows) and without packets.
+//! runtime with every strategy and with composites of them. `--dry-run`
+//! checks the options, lists and blob files; `--intercept=0` then runs the Lua
+//! init (scripts, blobs, every `--lua-desync` function must exist) and quits
+//! without capturing packets. It still opens WinDivert with the filter
+//! `false`, so CI runs this test after the installer checks.
 //! CI prepares the runtime with `zbuild prepare-windows --root <dir> ...`.
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 use zapret_core::{composite, strategy, targets::TargetList};
 
-fn run(root: &std::path::Path, data: &std::path::Path, s: &zapret_core::Strategy, run: usize) {
+/// Starts the engine with `mode` before the strategy's arguments and waits
+/// until it exits or, if given, `done` appears in its output. Returns the exit status
+/// (None if it was ended) and all it wrote.
+fn start(
+    root: &Path,
+    data: &Path,
+    s: &zapret_core::Strategy,
+    name: &str,
+    mode: &str,
+    done: Option<&str>,
+) -> (Option<ExitStatus>, String) {
     let args = strategy::resolve_winws_arguments(s, root, &data.join("user-domains.txt"))
         .unwrap_or_else(|e| panic!("{}: {e:#}", s.id));
     // The debug log goes to a file of its own: console output may stay in a
     // buffer while the engine keeps running.
-    let log = data.join(format!("{run}.log"));
-    let console = data.join(format!("{run}.console"));
+    let log = data.join(format!("{name}.log"));
+    let console = data.join(format!("{name}.console"));
+    let errors = data.join(format!("{name}.err"));
     let mut child = Command::new(root.join("bin").join(strategy::windows_engine(s).file()))
-        .arg("--interpreter")
+        .arg(mode)
         .arg(format!("--debug=@{}", log.display()))
         .args(&args)
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(std::fs::File::create(&console).unwrap())
-        .stderr(std::fs::File::create(console.with_extension("err")).unwrap())
+        .stderr(std::fs::File::create(&errors).unwrap())
         .spawn()
         .unwrap();
+    let output = || {
+        std::fs::read_to_string(&log).unwrap_or_default()
+            + &std::fs::read_to_string(&console).unwrap_or_default()
+            + &std::fs::read_to_string(&errors).unwrap_or_default()
+    };
     // Lua timers may keep it running after the init; the init is what counts.
     let started = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break Some(status);
         }
-        let text = std::fs::read_to_string(&log).unwrap_or_default();
-        if text.contains("LUA INIT DONE") || started.elapsed() > Duration::from_secs(20) {
+        if done.is_some_and(|d| output().contains(d)) || started.elapsed() > Duration::from_secs(20)
+        {
             let _ = child.kill();
             let _ = child.wait();
             break None;
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    let text = std::fs::read_to_string(&log).unwrap_or_default()
-        + &std::fs::read_to_string(&console).unwrap_or_default()
-        + &std::fs::read_to_string(console.with_extension("err")).unwrap_or_default();
+    (status, output())
+}
+
+fn run(root: &Path, data: &Path, s: &zapret_core::Strategy, run: usize) {
+    let what = format!("{} ({})", s.id, s.description);
+    let (status, text) = start(root, data, s, &format!("{run}-dry"), "--dry-run", None);
+    assert!(
+        status.is_some_and(|s| s.success()),
+        "{what}: --dry-run exit {status:?}:\n{text}"
+    );
+    let (status, text) = start(
+        root,
+        data,
+        s,
+        &run.to_string(),
+        "--intercept=0",
+        Some("LUA INIT DONE"),
+    );
     assert!(
         text.contains("LUA INIT DONE") && status.is_none_or(|s| s.success()),
-        "{} ({}), exit {status:?}:\n{text}",
-        s.id,
-        s.description
+        "{what}: --intercept=0 exit {status:?}:\n{text}"
     );
 }
 

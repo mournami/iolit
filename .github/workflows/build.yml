@@ -44,9 +44,9 @@ jobs:
           $actual = [IO.File]::ReadAllBytes('resources/runtime/windows/strategies.json')
           $expected = [IO.File]::ReadAllBytes('contracts/golden/flowseal-1.10.4/strategies.json')
           if ([Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($expected)) { throw 'Pinned Flowseal golden import changed' }
-      - name: Import Flowseal 2.0 and start winws2 with every strategy
-        # Not pinned yet: checks the compiler and the zapret2 engine on the
-        # real release. --intercept=0 runs the Lua init and exits, no capture.
+      - name: Import Flowseal 2.0 and compare golden import
+        # Not pinned yet: checks the compiler on the real 2.0 release. The
+        # engine runs at the end of the job.
         shell: pwsh
         run: |
           $golden = 'contracts/golden/flowseal-2.0.0'
@@ -60,9 +60,6 @@ jobs:
           $actual = [IO.File]::ReadAllBytes("$root/resources/runtime/windows/strategies.json")
           $expected = [IO.File]::ReadAllBytes("$golden/strategies.json")
           if ([Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($expected)) { throw 'Flowseal 2.0 golden import changed' }
-          $env:IOLIT_WINWS2_RUNTIME = (Resolve-Path "$root/resources/runtime/windows").Path
-          cargo test -p zapretd --locked --test winws2_engine -- --ignored --nocapture
-          if ($LASTEXITCODE -ne 0) { throw 'winws2 rejected a Flowseal 2.0 strategy' }
       - name: Build service resource for the desktop workspace
         shell: pwsh
         run: |
@@ -142,6 +139,15 @@ jobs:
           # 1060 above is the expected result; the runner would otherwise end
           # the step with sc.exe's exit code.
           exit 0
+      - name: Start winws2 with every Flowseal 2.0 strategy
+        # After the installer checks: --intercept=0 still opens WinDivert
+        # (filter "false", nothing captured), and those checks expect no
+        # WinDivert driver service.
+        shell: pwsh
+        run: |
+          $env:IOLIT_WINWS2_RUNTIME = (Resolve-Path 'work/flowseal-2/resources/runtime/windows').Path
+          cargo test -p zapretd --locked --test winws2_engine -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'winws2 rejected a Flowseal 2.0 strategy' }
       - uses: actions/upload-artifact@v6
         if: always()
         with:
