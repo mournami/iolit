@@ -44,6 +44,25 @@ jobs:
           $actual = [IO.File]::ReadAllBytes('resources/runtime/windows/strategies.json')
           $expected = [IO.File]::ReadAllBytes('contracts/golden/flowseal-1.10.4/strategies.json')
           if ([Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($expected)) { throw 'Pinned Flowseal golden import changed' }
+      - name: Import Flowseal 2.0 and start winws2 with every strategy
+        # Not pinned yet: checks the compiler and the zapret2 engine on the
+        # real release. --intercept=0 runs the Lua init and exits, no capture.
+        shell: pwsh
+        run: |
+          $golden = 'contracts/golden/flowseal-2.0.0'
+          $source = Get-Content "$golden/source.json" -Raw | ConvertFrom-Json
+          $root = 'work/flowseal-2'
+          New-Item -ItemType Directory -Force "$root/resources" | Out-Null
+          Copy-Item resources/upstream.lock.json, resources/targets.json "$root/resources/"
+          Copy-Item -Recurse -Force licenses "$root/licenses"
+          cargo run -p zbuild --locked -- prepare-windows --root $root --flowseal-url $source.url --flowseal-sha256 $source.archive_sha256
+          if ($LASTEXITCODE -ne 0) { throw 'Flowseal 2.0 import failed' }
+          $actual = [IO.File]::ReadAllBytes("$root/resources/runtime/windows/strategies.json")
+          $expected = [IO.File]::ReadAllBytes("$golden/strategies.json")
+          if ([Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($expected)) { throw 'Flowseal 2.0 golden import changed' }
+          $env:IOLIT_WINWS2_RUNTIME = (Resolve-Path "$root/resources/runtime/windows").Path
+          cargo test -p zapretd --locked --test winws2_engine -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'winws2 rejected a Flowseal 2.0 strategy' }
       - name: Build service resource for the desktop workspace
         shell: pwsh
         run: |
