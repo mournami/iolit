@@ -9,11 +9,15 @@ use std::{
 };
 
 /// Files every payload must contain, relative to the install folder.
-pub const REQUIRED: [&str; 4] = [
+pub const REQUIRED: [&str; 3] = [
     "zapret-desktop.exe",
     "runtime/zapretd.exe",
     "runtime/windows/strategies.json",
+];
+/// The packet engine: winws for Flowseal 1.x, winws2 (zapret2) for 2.x.
+pub const ENGINES: [&str; 2] = [
     "runtime/windows/bin/winws.exe",
+    "runtime/windows/bin/winws2.exe",
 ];
 /// Record of installed files, kept in the install folder.
 pub const RECORD: &str = "install.json";
@@ -87,6 +91,9 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>> {
     }
     if let Some(missing) = REQUIRED.iter().find(|r| !seen.contains(**r)) {
         bail!("В установщике нет файла {missing}");
+    }
+    if !ENGINES.iter().any(|e| seen.contains(*e)) {
+        bail!("В установщике нет движка {}", ENGINES.join(" или "));
     }
     Ok(entries)
 }
@@ -182,7 +189,11 @@ mod tests {
     }
 
     fn complete() -> Vec<(&'static str, &'static str)> {
-        REQUIRED.iter().map(|p| (*p, "x")).collect()
+        REQUIRED
+            .iter()
+            .chain(&ENGINES[..1])
+            .map(|p| (*p, "x"))
+            .collect()
     }
 
     #[test]
@@ -193,6 +204,12 @@ mod tests {
         assert_eq!(entries.len(), 5);
         assert_eq!(entries[4].data, b"license");
         assert!(parse(&archive(&complete()[1..])).is_err());
+        let mut no_engine = complete();
+        no_engine.pop();
+        assert!(parse(&archive(&no_engine)).is_err());
+        let mut winws2 = no_engine.clone();
+        winws2.push((ENGINES[1], "x"));
+        assert!(parse(&archive(&winws2)).is_ok());
         assert!(parse(b"").is_err());
         let mut bytes = archive(&complete());
         let middle = bytes.len() / 2;

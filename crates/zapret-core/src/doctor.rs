@@ -49,9 +49,10 @@ pub struct Service {
 /// Driver service names used by WinDivert 2.x and 1.4.
 pub const DRIVER_SERVICES: [&str; 2] = ["WinDivert", "WinDivert14"];
 /// Executables of bypass programs that also capture packets, with their names.
-pub const KNOWN_PROCESSES: [(&str, &str); 4] = [
+pub const KNOWN_PROCESSES: [(&str, &str); 5] = [
     ("goodbyedpi.exe", "GoodbyeDPI"),
     ("winws.exe", "zapret (winws) из другой папки"),
+    ("winws2.exe", "zapret2 (winws2) из другой папки"),
     ("ciadpi.exe", "ByeDPI"),
     ("spoofdpi.exe", "SpoofDPI"),
 ];
@@ -72,7 +73,7 @@ pub fn checks(f: &Facts) -> Vec<DoctorCheck> {
         check(
             "Файлы движка",
             false,
-            "Нет winws.exe или WinDivert64.sys. Антивирус мог удалить их: добавьте папку \
+            "Нет winws.exe (winws2.exe) или WinDivert64.sys. Антивирус мог удалить их: добавьте папку \
              программы в исключения и переустановите.",
         )
     });
@@ -159,7 +160,9 @@ fn conflicts(f: &Facts) -> DoctorCheck {
             continue;
         };
         // Our own winws runs from the bundle folder.
-        let ours = process.name.eq_ignore_ascii_case("winws.exe")
+        let ours = ["winws.exe", "winws2.exe"]
+            .iter()
+            .any(|exe| process.name.eq_ignore_ascii_case(exe))
             && process.path.as_deref().is_some_and(|p| path_inside(p, dir));
         if !ours && !running.contains(label) {
             running.push(*label);
