@@ -51,6 +51,13 @@ jobs:
           newest=$(printf '%s\n%s\n' "$pinned" "$tag" | sort -V | tail -n1)
           # Never go below the version the installer ships.
           if [ "$newest" != "$tag" ]; then tag="$pinned"; fi
+          # A new major version changes the engine (2.0 moved to winws2 and
+          # Lua), which installed apps cannot run: stay on the pinned one
+          # until the app supports it and the pin moves to that major.
+          if [ "${tag%%.*}" != "${pinned%%.*}" ]; then
+            echo "::warning::Flowseal $tag is a new major version; the bundle stays on $pinned until the app supports it"
+            tag="$pinned"
+          fi
           echo "Flowseal latest $tag, pinned $pinned"
           {
             echo "tag=$tag"
