@@ -13,7 +13,19 @@
 //! A strategy with one profile for all TCP ("general (ALT5)") has no slots of
 //! its own. It can still be the base: the services' profiles then go in front
 //! of its catch-all profile, which winws would otherwise match first.
-use crate::{Strategy, targets::TargetList};
+//!
+//! Flowseal 2.0 (zapret2, `winws2`) adds two things. Options outside profiles
+//! (`--lua-init`, `--blob`, `--ipcache-*`, `--wf-*`) are global and may stand
+//! in any profile; the composite keeps the base's and adds the donors' that
+//! are missing, and a donor that defines a blob differently cannot lend.
+//! Profiles may `--import` a template (`--template=<name>`); a profile's
+//! filters include its templates', and a donor lends only when the
+//! templates its profile imports are the same in the base.
+use crate::{
+    Strategy,
+    strategy::{WindowsEngine, windows_engine},
+    targets::TargetList,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -45,6 +57,86 @@ fn has(profile: &[String], prefix: &str, needle: &str) -> bool {
         .any(|a| a.strip_prefix(prefix).is_some_and(|v| v.contains(needle)))
 }
 
+/// Options of zapret2 profiles and templates (its manual, "MULTI-STRATEGY",
+/// "LUA PACKET PASS MODE", "LUA DESYNC ACTION"). Everything else is global.
+const PROFILE_OPTIONS: [&str; 13] = [
+    "--filter-",
+    "--ipset",
+    "--hostlist",
+    "--new",
+    "--skip",
+    "--name=",
+    "--template",
+    "--cookie",
+    "--import=",
+    "--payload=",
+    "--out-range=",
+    "--in-range=",
+    "--lua-desync=",
+];
+
+/// Whether `arg` belongs to the whole engine rather than to one profile.
+fn global(arg: &str, engine: WindowsEngine) -> bool {
+    match engine {
+        WindowsEngine::Winws => arg.starts_with("--wf-"),
+        WindowsEngine::Winws2 => !PROFILE_OPTIONS.iter().any(|p| arg.starts_with(p)),
+    }
+}
+
+fn template_name(profile: &[String]) -> Option<&str> {
+    profile.iter().find_map(|a| {
+        (a == "--template")
+            .then_some("")
+            .or_else(|| a.strip_prefix("--template="))
+    })
+}
+
+/// Templates of a strategy by name.
+fn templates(profiles: &[Vec<String>]) -> BTreeMap<&str, &Vec<String>> {
+    profiles
+        .iter()
+        .filter_map(|p| Some((template_name(p)?, p)))
+        .collect()
+}
+
+/// A profile's filters with those of the templates it imports.
+fn effective(profile: &[String], templates: &BTreeMap<&str, &Vec<String>>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    let mut stack = vec![profile];
+    while let Some(p) = stack.pop() {
+        for arg in p {
+            match arg.strip_prefix("--import=") {
+                Some(name) if !seen.contains(&name) => {
+                    seen.push(name);
+                    stack.extend(templates.get(name).map(|t| t.as_slice()));
+                }
+                Some(_) => {}
+                None => out.push(arg.clone()),
+            }
+        }
+    }
+    out
+}
+
+/// Which slot a profile fills, from its filters (with imported ones).
+/// A profile for two lists at once (Flowseal 2.0 "general (ALT5)") fills
+/// none: swapping it would change both services.
+fn slot_of(profile: &[String], templates: &BTreeMap<&str, &Vec<String>>) -> Option<Slot> {
+    if template_name(profile).is_some() {
+        return None;
+    }
+    let profile = effective(profile, templates);
+    let lists = ["list-google.txt", "list-general.txt"]
+        .iter()
+        .filter(|list| has(&profile, "--hostlist=", list))
+        .count();
+    if lists > 1 {
+        return None;
+    }
+    slot(&profile)
+}
+
 /// Which slot a profile fills, from its filters.
 pub fn slot(profile: &[String]) -> Option<Slot> {
     let tcp = profile.iter().any(|a| a.starts_with("--filter-tcp="));
@@ -63,14 +155,16 @@ pub fn slot(profile: &[String]) -> Option<Slot> {
     }
 }
 
-/// Profiles of a strategy, without `--new` and without the `--wf-*` options.
+/// Profiles of a strategy, without `--new` and without the global options,
+/// which come first in their order.
 fn profiles(strategy: &Strategy) -> (Vec<String>, Vec<Vec<String>>) {
+    let engine = windows_engine(strategy);
     let mut header = Vec::new();
     let mut profiles = vec![Vec::new()];
     for arg in &strategy.arguments {
         if arg == "--new" {
             profiles.push(Vec::new());
-        } else if arg.starts_with("--wf-") {
+        } else if global(arg, engine) {
             header.push(arg.clone());
         } else {
             profiles.last_mut().expect("one profile").push(arg.clone());
@@ -79,11 +173,64 @@ fn profiles(strategy: &Strategy) -> (Vec<String>, Vec<Vec<String>>) {
     (header, profiles)
 }
 
+/// The base's global options plus the donor's missing ones; `None` when they
+/// define the same blob differently (winws2 refuses duplicate blob names).
+fn merge_globals(base: &[String], donor: &[String]) -> Option<Vec<String>> {
+    let blob = |a: &String| {
+        a.strip_prefix("--blob=")?
+            .split(':')
+            .next()
+            .map(str::to_owned)
+    };
+    let mut merged = base.to_vec();
+    for arg in donor {
+        if merged.contains(arg) {
+            continue;
+        }
+        if let Some(name) = blob(arg)
+            && merged.iter().any(|m| blob(m).as_ref() == Some(&name))
+        {
+            return None;
+        }
+        merged.push(arg.clone());
+    }
+    Some(merged)
+}
+
+/// Whether `donor`'s `profile` works on `base`: the templates it imports are
+/// the same there and their global options merge.
+fn compatible(base: &Strategy, donor: &Strategy, profile: &[String]) -> bool {
+    let (base_header, base_profiles) = profiles(base);
+    let (donor_header, donor_profiles) = profiles(donor);
+    if windows_engine(base) != windows_engine(donor)
+        || merge_globals(&base_header, &donor_header).is_none()
+    {
+        return false;
+    }
+    let (base_templates, donor_templates) = (templates(&base_profiles), templates(&donor_profiles));
+    let mut names: Vec<&str> = profile
+        .iter()
+        .filter_map(|a| a.strip_prefix("--import="))
+        .collect();
+    while let Some(name) = names.pop() {
+        let (Some(ours), Some(theirs)) = (base_templates.get(name), donor_templates.get(name))
+        else {
+            return false;
+        };
+        if ours != theirs {
+            return false;
+        }
+        names.extend(theirs.iter().filter_map(|a| a.strip_prefix("--import=")));
+    }
+    true
+}
+
 /// A TCP profile with no host, address or payload filter: it takes every TCP
 /// connection on its ports, as in Flowseal's "general (ALT5)". Such a strategy
 /// has no per-service slots.
 fn catch_all(profile: &[String]) -> bool {
-    profile.iter().any(|a| a.starts_with("--filter-tcp="))
+    template_name(profile).is_none()
+        && profile.iter().any(|a| a.starts_with("--filter-tcp="))
         && !profile.iter().any(|a| {
             a.starts_with("--hostlist=")
                 || a.starts_with("--hostlist-domains=")
@@ -94,10 +241,18 @@ fn catch_all(profile: &[String]) -> bool {
 
 /// The profile `strategy` uses for `slot`, if it has one of its own.
 fn own_profile(strategy: &Strategy, slot: Slot) -> Option<Vec<String>> {
-    profiles(strategy)
-        .1
-        .into_iter()
-        .find(|p| self::slot(p) == Some(slot))
+    let (_, profiles) = profiles(strategy);
+    let templates = templates(&profiles);
+    profiles
+        .iter()
+        .find(|p| slot_of(p, &templates) == Some(slot))
+        .cloned()
+}
+
+/// Slots of a strategy's profiles, in order.
+fn slots(profiles: &[Vec<String>]) -> Vec<Option<Slot>> {
+    let templates = templates(profiles);
+    profiles.iter().map(|p| slot_of(p, &templates)).collect()
 }
 
 /// The slots each donor gives `base`. A donor gives a slot only from a
@@ -109,7 +264,11 @@ fn plan<'a>(
     targets: &TargetList,
 ) -> BTreeMap<Slot, (&'a Strategy, Vec<String>)> {
     let base_profiles = profiles(base).1;
-    let has_catch_all = base_profiles.iter().any(|p| catch_all(p));
+    let base_slots = slots(&base_profiles);
+    let base_templates = templates(&base_profiles);
+    let has_catch_all = base_profiles
+        .iter()
+        .any(|p| catch_all(&effective(p, &base_templates)));
     let mut chosen = BTreeMap::new();
     for (check, strategy) in winners {
         if strategy.id == base.id {
@@ -119,11 +278,13 @@ fn plan<'a>(
             if chosen.contains_key(&slot) {
                 continue;
             }
-            let in_base = base_profiles.iter().any(|p| self::slot(p) == Some(slot));
+            let in_base = base_slots.contains(&Some(slot));
             if !in_base && !has_catch_all {
                 continue;
             }
-            if let Some(profile) = own_profile(strategy, slot) {
+            if let Some(profile) = own_profile(strategy, slot)
+                && compatible(base, strategy, &profile)
+            {
                 chosen.insert(slot, (*strategy, profile));
             }
         }
@@ -164,9 +325,16 @@ pub fn compose(
     if chosen.is_empty() {
         return None;
     }
-    let (header, base_profiles) = profiles(base);
-    let present: Vec<Slot> = base_profiles.iter().filter_map(|p| slot(p)).collect();
-    let first_catch_all = base_profiles.iter().position(|p| catch_all(p));
+    let (mut header, base_profiles) = profiles(base);
+    for (donor, _) in chosen.values() {
+        header = merge_globals(&header, &profiles(donor).0).expect("checked in plan");
+    }
+    let base_slots = slots(&base_profiles);
+    let present: Vec<Slot> = base_slots.iter().flatten().copied().collect();
+    let base_templates = templates(&base_profiles);
+    let first_catch_all = base_profiles
+        .iter()
+        .position(|p| catch_all(&effective(p, &base_templates)));
     let mut used: BTreeMap<Slot, &str> = BTreeMap::new();
     let mut result: Vec<Vec<String>> = Vec::new();
     for (i, profile) in base_profiles.into_iter().enumerate() {
@@ -180,7 +348,7 @@ pub fn compose(
                 }
             }
         }
-        let replacement = slot(&profile).and_then(|s| {
+        let replacement = base_slots[i].and_then(|s| {
             let (donor, own) = chosen.get(&s)?;
             used.insert(s, &donor.id);
             Some(own.clone())
@@ -333,6 +501,121 @@ mod tests {
             composite.description,
             "основа general (ALT5); YouTube: general"
         );
+    }
+
+    fn flowseal_2() -> Vec<Strategy> {
+        serde_json::from_str(include_str!(
+            "../../../contracts/golden/flowseal-2.0.0/strategies.json"
+        ))
+        .unwrap()
+    }
+
+    fn find<'a>(catalog: &'a [Strategy], id: &str) -> &'a Strategy {
+        catalog.iter().find(|s| s.id == id).unwrap()
+    }
+
+    #[test]
+    fn flowseal_2_globals_stay_outside_profiles() {
+        for strategy in &flowseal_2() {
+            let (header, profiles) = profiles(strategy);
+            assert!(
+                header.iter().any(|a| a.starts_with("--lua-init=")),
+                "{}",
+                strategy.id
+            );
+            assert!(
+                profiles
+                    .iter()
+                    .flatten()
+                    .all(|a| !a.starts_with("--lua-init="))
+            );
+            // The two templates and, in every strategy, the YouTube WS profile.
+            let templates = templates(&profiles);
+            assert_eq!(templates.keys().copied().collect::<Vec<_>>(), ["h", "i"]);
+            assert!(
+                profiles
+                    .iter()
+                    .any(|p| p.contains(&"--name=GooglevideoWS".to_string()))
+            );
+        }
+    }
+
+    #[test]
+    fn flowseal_2_donor_lends_its_profile_and_missing_lua() {
+        let catalog = flowseal_2();
+        let general = find(&catalog, "general");
+        // ALT7 loads quic-upgrade.lua, which `general` does not.
+        let alt7 = find(&catalog, "general-alt7");
+        let winners = BTreeMap::from([("discord".to_string(), alt7)]);
+        let targets = TargetList::built_in();
+        let composite = compose(general, &winners, &targets).unwrap();
+        let (header, after) = profiles(&composite);
+        assert!(header.contains(&"--lua-init=@@lua/quic-upgrade.lua".to_string()));
+        assert_eq!(header.iter().filter(|a| a.starts_with("--wf-")).count(), 3);
+        let (_, before) = profiles(general);
+        assert_eq!(before.len(), after.len());
+        let changed: Vec<_> = slots(&before)
+            .into_iter()
+            .zip(before.iter().zip(&after))
+            .filter(|(_, (b, a))| b != a)
+            .map(|(slot, _)| slot)
+            .collect();
+        assert!(!changed.is_empty());
+        assert!(
+            changed
+                .iter()
+                .all(|s| matches!(s, Some(Slot::GeneralTcp | Slot::DiscordMedia))),
+            "{changed:?}"
+        );
+        assert!(winws_arguments_balanced(&composite));
+    }
+
+    fn winws_arguments_balanced(s: &Strategy) -> bool {
+        // No empty profile and the templates still come before their use.
+        let (_, profiles) = profiles(s);
+        profiles.iter().all(|p| !p.is_empty())
+            && profiles.iter().position(|p| template_name(p) == Some("h"))
+                < profiles
+                    .iter()
+                    .position(|p| p.contains(&"--import=h".to_string()))
+    }
+
+    #[test]
+    fn flowseal_2_conflicting_blob_cannot_lend() {
+        let catalog = flowseal_2();
+        // zero4 is 0x00000000 in ALT4 and 0x0F in FAKE TLS AUTO ALT3.
+        let alt4 = find(&catalog, "general-alt4");
+        let alt3 = find(&catalog, "general-fake-tls-auto-alt3");
+        let winners = BTreeMap::from([("youtube".to_string(), alt3)]);
+        let targets = TargetList::built_in();
+        assert!(compose(alt4, &winners, &targets).is_none());
+        assert_eq!(unfilled(alt4, &winners, &targets), ["youtube"]);
+        // Without the conflict the same profile is lent.
+        let general = find(&catalog, "general");
+        assert!(compose(general, &winners, &targets).is_some());
+    }
+
+    #[test]
+    fn flowseal_2_profile_for_two_lists_has_no_slot() {
+        let catalog = flowseal_2();
+        let alt5 = find(&catalog, "general-alt5");
+        let (_, profiles) = profiles(alt5);
+        // "Domain TLS" there covers both the general and the Google list.
+        assert!(!slots(&profiles).contains(&Some(Slot::Google)));
+        let general = find(&catalog, "general");
+        let winners = BTreeMap::from([("youtube".to_string(), alt5)]);
+        assert_eq!(
+            unfilled(general, &winners, &TargetList::built_in()),
+            ["youtube"]
+        );
+    }
+
+    #[test]
+    fn engines_do_not_mix() {
+        let old = flowseal();
+        let new = flowseal_2();
+        let winners = BTreeMap::from([("youtube".to_string(), find(&new, "general-alt"))]);
+        assert!(compose(find(&old, "general"), &winners, &TargetList::built_in()).is_none());
     }
 
     #[test]

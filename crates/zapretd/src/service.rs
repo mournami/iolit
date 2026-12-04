@@ -300,12 +300,19 @@ fn load_targets(root: &std::path::Path) -> (TargetList, Option<String>) {
     }
 }
 
-/// The bundle catalog plus the saved composite, if it is valid.
+/// The bundle catalog plus the saved composite, if it is valid. A composite
+/// for the other engine (made before a Flowseal 2.0 bundle, or the other way
+/// round) cannot run on this bundle and is left out.
 fn with_composite(mut catalog: Vec<Strategy>, data: &std::path::Path) -> Vec<Strategy> {
+    let engine = catalog
+        .iter()
+        .find(|s| s.id != zapret_core::composite::ID)
+        .map(strategy::windows_engine);
     let saved = std::fs::read(data.join(COMPOSITE))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Strategy>(&bytes).ok())
-        .filter(|s| s.id == zapret_core::composite::ID && strategy::validate(s).is_ok());
+        .filter(|s| s.id == zapret_core::composite::ID && strategy::validate(s).is_ok())
+        .filter(|s| engine.is_none_or(|e| strategy::windows_engine(s) == e));
     catalog.retain(|s| s.id != zapret_core::composite::ID);
     catalog.extend(saved);
     catalog
@@ -473,5 +480,39 @@ impl<E: Engine + 'static> Daemon<E> {
                 Ok(DaemonResponse::Empty(()))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strategy(id: &str, args: &[&str]) -> Strategy {
+        Strategy {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            supported: true,
+            arguments: args.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn composite_for_the_other_engine_is_left_out() {
+        let data = tempfile::tempdir().unwrap();
+        let old = strategy(zapret_core::composite::ID, &["--dpi-desync=fake"]);
+        std::fs::write(
+            data.path().join(COMPOSITE),
+            serde_json::to_vec(&old).unwrap(),
+        )
+        .unwrap();
+        // A Flowseal 2.0 bundle: the saved 1.x composite cannot run on winws2.
+        let catalog = vec![strategy("general", &["--lua-desync=fake"])];
+        assert_eq!(with_composite(catalog, data.path()).len(), 1);
+        // The same engine keeps it.
+        let catalog = vec![strategy("general", &["--dpi-desync=split"])];
+        let loaded = with_composite(catalog, data.path());
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[1].id, zapret_core::composite::ID);
     }
 }
