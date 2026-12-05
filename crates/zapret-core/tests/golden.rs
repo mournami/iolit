@@ -38,10 +38,11 @@ fn portable(path: &Path) -> String {
         .to_owned()
 }
 
+/// The pinned release: Flowseal 2.0 (zapret2, `winws2` with Lua).
 #[test]
-fn pinned_flowseal_catalog_and_final_winws_arguments_match() {
+fn pinned_flowseal_catalog_and_final_winws2_arguments_match() {
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let golden = project.join("contracts/golden/flowseal-1.10.4");
+    let golden = project.join("contracts/golden/flowseal-2.0.0");
     let source: Source =
         serde_json::from_slice(&fs::read(golden.join("source.json")).unwrap()).unwrap();
     let lock: serde_json::Value =
@@ -51,23 +52,23 @@ fn pinned_flowseal_catalog_and_final_winws_arguments_match() {
     assert_eq!(source.archive_sha256, lock["flowseal"]["sha256"]);
     check_release(
         &golden,
-        "winws-argv.json",
-        22,
-        strategy::WindowsEngine::Winws,
-    );
-}
-
-/// Flowseal 2.0 moved to zapret2 (`winws2`, Lua). Not pinned yet: the app
-/// must run it before bundles may carry it.
-#[test]
-fn flowseal_2_catalog_and_final_winws2_arguments_match() {
-    let golden =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/golden/flowseal-2.0.0");
-    check_release(
-        &golden,
         "winws2-argv.json",
         24,
         strategy::WindowsEngine::Winws2,
+    );
+}
+
+/// Flowseal 1.10.4 (zapret, `winws`): the last bundle on the `bundle` channel,
+/// which copies before 0.5.0 keep running.
+#[test]
+fn flowseal_1_catalog_and_final_winws_arguments_still_match() {
+    let golden =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/golden/flowseal-1.10.4");
+    check_release(
+        &golden,
+        "winws-argv.json",
+        22,
+        strategy::WindowsEngine::Winws,
     );
 }
 

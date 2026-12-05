@@ -119,24 +119,26 @@ sh scripts/check_linux_service.sh outputs/iolit
 The check starts the service with private network, mount and PID namespaces.
 It queries the root-only socket, then sends SIGTERM and checks socket cleanup. CI also checks access through the iolit group.
 
-Fetch the x86_64 test engine from the upstream v72.13 release with:
+Fetch the x86_64 engine, nfqws2 from the zapret2 v1.0.7 release (the build
+Flowseal 2.0.0 ships as winws2.exe), with:
 
 ```sh
 sh scripts/fetch_linux_engine.sh
 ```
 
-The script verifies the release archive's SHA-256 before extracting `work/nfqws`.
+The script verifies the release archive's SHA-256 and the binary's SHA-256 from
+the release's `sha256sum.txt` before extracting `work/nfqws2`.
 The upstream Git source snapshot contains source code. Prebuilt Linux engines
 are distributed in release archives.
 
 To prepare and optionally validate the Linux runtime with that binary:
 
 ```sh
-cargo run --locked -p zbuild -- prepare-linux --out work/linux-runtime --nfqws work/nfqws
+cargo run --locked -p zbuild -- prepare-linux --out work/linux-runtime --nfqws work/nfqws2
 ```
 
 Use a fresh output directory. The optional engine runs with `--dry-run` for every
-translated profile. The static development archive includes upstream nfqws v72.13 and the
+translated profile. The static development archive includes upstream nfqws2 v1.0.7 and the
 experimental nftables adapter. A Linux bundle can be prepared with `--out resources/runtime/linux`, then packaged
 and signed through the existing key configuration:
 

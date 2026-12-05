@@ -3,7 +3,7 @@
 set -eu
 [ "$(id -u)" = 0 ] || { echo 'Run this check with sudo' >&2; exit 1; }
 root=$(realpath "${1:?Pass the extracted iolit directory}")
-test -x "$root/runtime/linux/bin/nfqws"
+test -x "$root/runtime/linux/bin/nfqws2"
 unshare --mount --propagation private --pid --fork --kill-child --mount-proc --net sh -eu -s -- "$root" <<'CHECK'
 cd "$1"
 mount -t tmpfs tmpfs /run
