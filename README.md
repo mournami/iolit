@@ -48,6 +48,13 @@ distributions are not verified, and the GUI needs compatible system libraries. S
 depend on the network; homepage probes do not confirm YouTube playback. Linux
 updates are installed from a new archive. See [development notes](docs/development.md).
 
+Releases also include `Iolit-<version>-linux-x86_64.AppImage` for the desktop
+client. Install the matching service from the archive above first, then make
+the AppImage executable and launch it as your regular user. It bundles GUI
+libraries; it does not install the privileged service or nfqws2. Builds use
+Ubuntu 24.04 in CI; compatibility with older glibc versions is not verified.
+If FUSE is unavailable, launch with `--appimage-extract-and-run`.
+
 ## Quick start (Windows)
 
 1. Download **`Iolit-Setup.exe`** from the

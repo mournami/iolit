@@ -52,6 +52,15 @@ if [ "$bundle_only" = 0 ]; then
     sh scripts/build_linux_gui.sh
 fi
 [ -x "$binary" ] || { echo "Missing desktop binary: $binary" >&2; exit 1; }
+printf '%s\n' "$version" > "$stage/VERSION"
+node --input-type=module - "$config" "$stage/VERSION" "$stage/bundle.json" <<'JS'
+import fs from 'node:fs';
+const [config, versionFile, output] = process.argv.slice(2);
+const settings = JSON.parse(fs.readFileSync(config, 'utf8'));
+settings.bundle.linux.appimage.files['/usr/share/iolit/VERSION'] = versionFile;
+fs.writeFileSync(output, JSON.stringify(settings));
+JS
+config="$stage/bundle.json"
 
 # Tauri downloads its Linux packaging tools into its own cache on first use.
 # Leave the existing binary intact, including hard links to other build outputs.

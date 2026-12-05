@@ -51,14 +51,14 @@ Keep the existing Iolit service installed. Quit the previously running GUI first
 because Iolit uses single-instance activation.
 
 ```sh
-./outputs/Iolit-0.4.3-linux-x86_64.AppImage
+./outputs/Iolit-0.5.1-linux-x86_64.AppImage
 ```
 
 The user must belong to `iolit` and have logged in again after joining the group.
 For a temporary session after joining the group:
 
 ```sh
-sg iolit -c './outputs/Iolit-0.4.3-linux-x86_64.AppImage'
+sg iolit -c './outputs/Iolit-0.5.1-linux-x86_64.AppImage'
 ```
 
 Test Wayland and X11 in their respective desktop login sessions. For an XWayland
@@ -69,7 +69,7 @@ AppImage launcher; Iolit already has a scoped NVIDIA/Wayland workaround.
 If the AppImage runtime reports that FUSE is unavailable, try:
 
 ```sh
-./outputs/Iolit-0.4.3-linux-x86_64.AppImage --appimage-extract-and-run
+./outputs/Iolit-0.5.1-linux-x86_64.AppImage --appimage-extract-and-run
 ```
 
 Check service status, on/off, strategy selection, domains, connectivity probes,

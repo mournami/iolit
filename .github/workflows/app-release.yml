@@ -2,7 +2,7 @@ name: App release
 # Publishes an application version (owner's decisions, 14.11 and 15.11.2026).
 # Run by hand after raising the version in Cargo.toml and after "Desktop build
 # and checks" passed on that commit (the first step refuses otherwise). Two places:
-# - release `vX.Y.Z`, marked latest: the Windows installer and Linux GUI archive;
+# - release `vX.Y.Z`, marked latest: Windows installer, Linux archive and AppImage;
 # - rolling pre-release `app`: the signed manifest and installer that installed
 #   copies offer behind «Обновить».
 on:
@@ -110,6 +110,10 @@ jobs:
           test -f work/linux-verify/iolit/bin/iolit-gui
           (cd work/linux-verify/iolit && sha256sum -c SHA256SUMS)
           cp work/linux-release/iolit-linux-x86_64-development.tar.gz "work/public/Iolit-$version-linux-x86_64.tar.gz"
+          linux_appimage="Iolit-$version-linux-x86_64.AppImage"
+          (cd work/linux-release && sha256sum -c "$linux_appimage.sha256")
+          test -s "work/linux-release/$linux_appimage"
+          cp "work/linux-release/$linux_appimage" "work/public/$linux_appimage"
       - name: Sign and publish
         shell: bash
         env:
@@ -150,8 +154,10 @@ jobs:
           mkdir -p work/public
           cp "work/app/$installer" work/public/Iolit-Setup.exe
           linux_archive="Iolit-$version-linux-x86_64.tar.gz"
+          linux_appimage="Iolit-$version-linux-x86_64.AppImage"
           test -f "work/public/$linux_archive"
-          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" > SHA256SUMS)
+          test -f "work/public/$linux_appimage"
+          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" "$linux_appimage" > SHA256SUMS)
           sha=$(sha256sum work/public/Iolit-Setup.exe | cut -d' ' -f1)
           {
             if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
@@ -163,14 +169,18 @@ jobs:
             echo
             echo "Для GUI нужны GTK3, WebKitGTK 4.1 и AppIndicator; для движка — nftables и NFQUEUE. Сборка включает службу, CLI, GUI и nfqws2. Linux-версия пока экспериментальная; совместимость с дистрибутивами требует проверки."
             echo
+            echo "Альтернативное окно: **$linux_appimage**. Сначала установите службу из Linux-архива той же версии. Затем выполните \`chmod +x $linux_appimage\` и запускайте AppImage от обычного пользователя. AppImage содержит GUI с библиотеками; службу и nfqws2 он не устанавливает."
+            echo
+            echo "AppImage собран в CI на Ubuntu 24.04. Поддержка более старых glibc и других дистрибутивов не подтверждена. Если недоступен FUSE, используйте \`--appimage-extract-and-run\`."
+            echo
             echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео. Linux-обновления устанавливаются из нового архива."
             echo
             echo "SHA-256: \`$sha\`"
-            echo "Контрольные суммы обоих файлов: SHA256SUMS."
+            echo "Контрольные суммы всех трёх файлов: SHA256SUMS."
           } > work/public/notes.md
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --latest --target "$GITHUB_SHA" \
             --title "Iolit $version" --notes-file work/public/notes.md \
-            work/public/Iolit-Setup.exe "work/public/$linux_archive" work/public/SHA256SUMS
+            work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" work/public/SHA256SUMS
           echo "Published $installer and release v$version"
           # The same pair for clients that cannot reach github.com.
           sh scripts/push_mirror.sh mirror-app work/app/app-manifest.json "work/app/$installer"
