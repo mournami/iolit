@@ -4,11 +4,11 @@
 
 # Iolit
 
-**Чтобы YouTube, Discord и Telegram на Windows снова нормально работали.**
+**Чтобы YouTube, Discord и Telegram на Windows и Linux (пока экспериментально) снова нормально работали.**
 
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-informational)
-![engine](https://img.shields.io/badge/engine-winws%20%2B%20WinDivert-2e8b57)
+![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20(experimental)-informational)
+![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
 
 [English](README.md) · Русский
 
@@ -16,35 +16,38 @@
 
 <!-- Сюда — скриншот главного окна на Windows: docs/assets/main-window.png -->
 
-Iolit возвращает YouTube, Discord и Telegram на Windows. Ставишь, нажимаешь
+Iolit возвращает YouTube, Discord и Telegram на Windows и Linux (Linux-версия
+пока экспериментальная). Ставишь, нажимаешь
 кнопку, и он сам подбирает рабочую стратегию, следит, чтобы всё работало, и сам
 обновляется. VPN и наших серверов посередине нет: трафик идёт с твоего
 компьютера напрямую, как и раньше.
 
-Внутри движок [zapret](https://github.com/bol-van/zapret) от bol-van, стратегии
+Внутри движок [zapret2](https://github.com/bol-van/zapret2) от bol-van, стратегии
 [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) от
 Flowseal и наш перенос его же
 [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) для Telegram. Перебирать `.bat`-файлы и запускать их от администратора больше не
 нужно, а если провайдер что-то поменял, хватит кнопки «Починить».
 
-## Linux x86_64
+## Linux x86_64 (экспериментально)
 
-В версии 0.4.3 добавлен Linux-архив с окном GTK, службой, CLI и nfqws.
-Скачайте `Iolit-0.4.3-linux-x86_64.tar.gz` из релиза:
+В релизах есть Linux-архив с окном GTK, службой, CLI и nfqws2. Скачай
+`Iolit-<версия>-linux-x86_64.tar.gz` из
+[последнего релиза](https://github.com/mournami/iolit/releases/latest):
 
 ```sh
-tar -xzf Iolit-0.4.3-linux-x86_64.tar.gz
+tar -xzf Iolit-*-linux-x86_64.tar.gz
 sudo sh iolit/install.sh
 ```
 
-Перелогиньтесь для доступа через группу `iolit`, затем запустите `iolit-gui`
+Перелогинься для доступа через группу `iolit`, затем запусти `iolit-gui`
 от обычного пользователя. Нужны nftables/NFQUEUE, GTK3, WebKitGTK 4.1 и
-AppIndicator. Проверено на Arch/EndeavourOS; GUI требует совместимых системных
-библиотек. Результат обхода зависит от сети, проверка главной YouTube не
+AppIndicator. Поддержка Linux экспериментальная: прошлые релизы пробовали на
+Arch/EndeavourOS, другие дистрибутивы не проверены, GUI требует совместимых
+системных библиотек. Результат обхода зависит от сети, проверка главной YouTube не
 подтверждает воспроизведение видео. Linux обновляется установкой нового архива.
 Подробности — в [документации разработки](docs/development.md).
 
-## Как поставить
+## Как поставить (Windows)
 
 1. Скачай **`Iolit-Setup.exe`** из
    [последнего релиза](https://github.com/mournami/iolit/releases/latest).
@@ -93,15 +96,16 @@ AppIndicator. Проверено на Arch/EndeavourOS; GUI требует со�
 ## Как это устроено
 
 ```
- Окно Iolit  ──named pipe──▶  служба zapretd (SYSTEM)  ──▶  winws + WinDivert
+ Окно Iolit  ──named pipe──▶  служба zapretd (SYSTEM)  ──▶  winws2 + WinDivert
  (без прав админа)            подбор, проверки, Doctor,     оригинальные файлы
                               обновления, DNS               движка
 ```
 
 Окно работает без прав администратора. Всё, что требует прав, делает служба
 `zapretd`, а она умеет только фиксированный набор команд и чужие пути и скрипты
-не запускает. Движок — оригинальные `winws.exe` и WinDivert без изменений, их
-версия закреплена. `.bat`-файлы Flowseal мы не запускаем вообще: при сборке их
+не запускает. Движок — оригинальные `winws2.exe` и WinDivert без изменений, их
+версия закреплена. На Linux служба общается с окном через Unix-сокет и
+запускает оригинальный `nfqws2` с nftables. `.bat`-файлы Flowseal мы не запускаем вообще: при сборке их
 читает наш компилятор на Rust и делает из них подписанный набор стратегий.
 Каждое обновление программа сверяет со встроенным ключом.
 
@@ -199,7 +203,8 @@ WebSocket на шлюзы самого Telegram (`kws*.web.telegram.org`), а е
 Сам обход придумали и сделали не мы. Мы собрали его в одну программу и
 добавили подбор, проверки и обновления. Спасибо этим людям:
 
-- [bol-van/zapret](https://github.com/bol-van/zapret) — движок `winws`.
+- [bol-van/zapret2](https://github.com/bol-van/zapret2) — движки `winws2` и
+  `nfqws2`.
 - [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) —
   стратегии и списки (MIT).
 - [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) — прокси для
