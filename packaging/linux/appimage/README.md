@@ -31,6 +31,20 @@ tools. `npm exec --offline` only prevents npm from downloading a different CLI.
 Output: `outputs/Iolit-<version>-linux-x86_64.AppImage` plus its SHA256 sidecar.
 The normal Linux archive and installer remain separate.
 
+To package the GUI from an extracted release instead of rebuilding the current
+source tree:
+
+```sh
+sh scripts/build_linux_appimage.sh --from-package outputs/release-0.5.0/iolit
+```
+
+This verifies the package's internal checksums and architecture, reads its
+`VERSION`, imports its GUI into a separate target directory, and includes its
+own license notices. It does not apply the current source tree's UI changes to
+the imported binary. Install the matching host service from the same package.
+For offline packaging with already cached bundling tools, the linuxdeploy
+AppImage plugin accepts `LDAI_RUNTIME_FILE=/absolute/path/to/runtime-x86_64`.
+
 ## Test on the host
 
 Keep the existing Iolit service installed. Quit the previously running GUI first
