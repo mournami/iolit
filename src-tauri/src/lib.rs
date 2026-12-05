@@ -24,6 +24,7 @@ async fn snapshot() -> ApiResult<Snapshot> {
             health: Default::default(),
             app: Default::default(),
             telegram: Default::default(),
+            youtube_ws: None,
         }))
 }
 #[tauri::command]
@@ -37,6 +38,12 @@ async fn disable() -> ApiResult<()> {
 #[tauri::command(rename_all = "snake_case")]
 async fn set_strategy(strategy_id: String) -> ApiResult<()> {
     request_command(DaemonCommand::SetStrategy { strategy_id })
+        .await
+        .map_err(msg)
+}
+#[tauri::command]
+async fn set_youtube_ws(mode: String) -> ApiResult<()> {
+    request_command(DaemonCommand::SetYoutubeWs { mode })
         .await
         .map_err(msg)
 }
@@ -198,6 +205,7 @@ pub fn run() {
             enable,
             disable,
             set_strategy,
+            set_youtube_ws,
             diagnose,
             select_strategy,
             repair_strategy,

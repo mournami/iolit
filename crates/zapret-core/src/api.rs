@@ -18,6 +18,11 @@ pub enum DaemonCommand {
     SetStrategy {
         strategy_id: String,
     },
+    /// One of the modes in `Snapshot::youtube_ws`: how the engine handles
+    /// video from `googlevideo.com`, in every strategy. Kept across restarts.
+    SetYoutubeWs {
+        mode: String,
+    },
     Diagnose,
     SelectStrategy,
     /// Selection only for the checks the background check found broken,
@@ -251,6 +256,19 @@ pub struct Snapshot {
     pub app: AppUpdate,
     #[serde(default)]
     pub telegram: TelegramProxy,
+    /// `None` when the active bundle has no YouTube video modes.
+    #[serde(default)]
+    pub youtube_ws: Option<YoutubeWsStatus>,
+}
+
+/// Flowseal's "YouTube WS" switch, see `SetYoutubeWs`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct YoutubeWsStatus {
+    /// The mode in use.
+    pub mode: String,
+    /// The mode of a fresh installation.
+    pub default: String,
+    pub modes: Vec<String>,
 }
 
 /// Local proxy that carries Telegram Desktop's traffic to Telegram's own

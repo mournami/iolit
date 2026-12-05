@@ -5,7 +5,7 @@ import type { BundleStatus, DoctorCheck, DoctorResult, Snapshot } from './types'
 export type Page = 'overview' | 'settings';
 
 /** Command currently waiting for the service, used to word the busy state. */
-type Pending = 'enable' | 'disable' | 'strategy' | 'install' | 'diagnose' | 'select' | 'cancel' | 'doctor' | 'dns' | 'update' | 'telegram' | null;
+type Pending = 'enable' | 'disable' | 'strategy' | 'youtube' | 'install' | 'diagnose' | 'select' | 'cancel' | 'doctor' | 'dns' | 'update' | 'telegram' | null;
 
 class AppState {
   page = $state<Page>('overview');
@@ -87,6 +87,11 @@ class AppState {
     return this.#run(action, undefined, action);
   };
   setStrategy = (strategyId: string) => this.#run('set_strategy', { strategy_id: strategyId }, 'strategy');
+  /** How the engine handles YouTube video, in every strategy. */
+  setYoutubeWs = async (mode: string) => {
+    if (await this.#run('set_youtube_ws', { mode }, 'youtube'))
+      this.notice = 'Режим видео YouTube изменён. Перезапустите браузер и проверьте, играет ли видео.';
+  };
   installService = () => this.#run('install_service', undefined, 'install');
   diagnose = () => this.#run('diagnose', undefined, 'diagnose');
   selectStrategy = () => {

@@ -46,6 +46,7 @@ const state: Snapshot = {
     enabled: false, running: false, link: null, active: 0, websocket: 0, direct: 0, failed: 0,
     failed_handshake: 0, failed_secret: 0, failed_route: 0, error: null,
   },
+  youtube_ws: { mode: 'ws-disorder', default: 'ws-disorder', modes: ['disabled', 'ws-fake', 'ws-disorder', 'ws-disorder2'] },
 };
 
 let domains = ['rutracker.org', 'nnmclub.to'];
@@ -96,6 +97,9 @@ export const demoTransport: Transport = {
         return result(null);
       case 'set_strategy':
         state.service.strategy = String(args?.strategy_id ?? '');
+        return result(null);
+      case 'set_youtube_ws':
+        state.youtube_ws!.mode = String(args?.mode ?? '');
         return result(null);
       case 'set_secure_dns':
         state.service.secure_dns = { supported: true, enabled: !!args?.enabled, provider: args?.enabled ? 'Cloudflare' : undefined };

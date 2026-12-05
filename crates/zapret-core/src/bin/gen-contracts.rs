@@ -40,6 +40,7 @@ fn main() -> Result<()> {
         Health::decl(&config),
         AppUpdate::decl(&config),
         TelegramProxy::decl(&config),
+        YoutubeWsStatus::decl(&config),
         Snapshot::decl(&config),
         DoctorCheck::decl(&config),
         DoctorResult::decl(&config),

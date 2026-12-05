@@ -513,3 +513,105 @@ async fn enable_after_a_chosen_strategy_does_not_select() {
     assert!(!busy(&daemon).await);
     assert!(!data.join("first-selection").exists());
 }
+
+/// Remembers what the engine was started with; refuses `--broken`.
+struct RecordingEngine {
+    running: bool,
+    last: Arc<std::sync::Mutex<Vec<String>>>,
+}
+impl Engine for RecordingEngine {
+    const PLATFORM: &'static str = "test";
+    const NAME: &'static str = "recording engine";
+    const CAPABILITIES: Capabilities = Capabilities {
+        tcp: true,
+        udp: true,
+        ipv6: false,
+        packet_injection: false,
+    };
+    async fn start(&mut self, s: &Strategy, _: &Path, _: &Path) -> Result<()> {
+        anyhow::ensure!(!s.arguments.iter().any(|a| a == "--broken"), "refused");
+        *self.last.lock().unwrap() = s.arguments.clone();
+        self.running = true;
+        Ok(())
+    }
+    fn stop(&mut self) -> Result<()> {
+        self.running = false;
+        Ok(())
+    }
+    fn is_ready(&mut self) -> Result<EngineState> {
+        Ok(EngineState {
+            running: self.running,
+            uptime_secs: 0,
+            warnings: vec![],
+        })
+    }
+    fn cleanup(&mut self) -> Result<()> {
+        self.stop()
+    }
+}
+
+#[tokio::test]
+async fn youtube_video_mode_is_applied_kept_and_reverted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("bundle");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("strategies.json"),
+        serde_json::to_vec(&vec![Strategy {
+            id: "general".into(),
+            name: "General".into(),
+            description: String::new(),
+            supported: true,
+            arguments: vec!["--name=WS".into(), "--a".into()],
+        }])
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("youtube-ws.json"),
+        r#"{"schema":1,"default":"a","modes":[
+            {"id":"a","options":[],"profile":["--name=WS","--a"]},
+            {"id":"b","options":[],"profile":["--name=WS","--b"]},
+            {"id":"bad","options":[],"profile":["--name=WS","--broken"]}]}"#,
+    )
+    .unwrap();
+    let last = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let daemon = |last: &Arc<std::sync::Mutex<Vec<String>>>| {
+        let engine = RecordingEngine {
+            running: false,
+            last: last.clone(),
+        };
+        Daemon {
+            controller: Arc::new(Mutex::new(
+                Controller::new(root.clone(), data.clone(), engine).unwrap(),
+            )),
+            operations: Arc::new(OperationManager::new(data.clone())),
+            telegram: Arc::new(zapretd::telegram::Manager::new(data.clone())),
+        }
+    };
+    async fn mode(daemon: &Daemon<RecordingEngine>) -> String {
+        let DaemonResponse::Snapshot(s) = daemon.dispatch(DaemonCommand::Snapshot).await.unwrap()
+        else {
+            panic!()
+        };
+        s.youtube_ws.unwrap().mode
+    }
+    let set = |mode: &str| DaemonCommand::SetYoutubeWs { mode: mode.into() };
+    let first = daemon(&last);
+    assert_eq!(mode(&first).await, "a");
+    first.dispatch(DaemonCommand::Enable).await.unwrap();
+    first.dispatch(set("b")).await.unwrap();
+    assert_eq!(*last.lock().unwrap(), ["--name=WS", "--b"]);
+    // A mode the engine refuses leaves the previous one running and saved.
+    assert!(first.dispatch(set("bad")).await.is_err());
+    assert!(first.dispatch(set("c")).await.is_err());
+    assert_eq!(mode(&first).await, "b");
+    assert_eq!(*last.lock().unwrap(), ["--name=WS", "--b"]);
+    drop(first);
+    let again = daemon(&last);
+    assert_eq!(mode(&again).await, "b");
+    // Back to the default: nothing stored.
+    again.dispatch(set("a")).await.unwrap();
+    assert!(!data.join("youtube-ws").exists());
+}
