@@ -10,23 +10,27 @@ and log names. Original datapath source and tests retained.
 
 ## Flowseal / bol-van
 
-Windows binary/data bundle: Flowseal release 1.10.4, SHA256 in
+Windows binary/data bundle: Flowseal release 2.0.0 since Iolit 0.5.0 (1.10.4
+before, still on the `bundle` channel for 0.4.x copies), SHA256 in
 `resources/upstream.lock.json`. Original license copied as `Flowseal-MIT.txt`;
 the revision providing that license is recorded separately in the lockfile.
-Underlying engines: https://github.com/bol-van/zapret (MIT).
+Underlying engines: https://github.com/bol-van/zapret2 (MIT) for 2.x,
+https://github.com/bol-van/zapret (MIT) for 1.x.
 
-## Flowseal 2.x / zapret2 (winws2)
+## zapret2 (winws2, nfqws2)
 
-Flowseal 2.0 bundles run zapret2 (`winws2.exe`) with Lua scripts instead of
-zapret (`winws.exe`). The app supports them since 0.4.4; the published bundle
-stays on Flowseal 1.x until testers confirm 2.x.
+Flowseal 2.0 runs zapret2 (`winws2.exe`) with Lua scripts instead of zapret
+(`winws.exe`). The Linux archive ships `nfqws2` from the same zapret2 release
+(v1.0.7, release archive and binary SHA256 in the lockfile), unmodified.
 
 - zapret2 by bol-van, https://github.com/bol-van/zapret2, MIT, copyright
   2016-2026 bol-van: `zapret2-MIT.txt` (from `docs/LICENSE.txt` at v1.0.7,
   commit `038c97e5819df10f8e8c22a2f1fffe57f2f7379b`, the build in Flowseal
-  2.0.0). Covers `winws2.exe` and the `lua/` scripts shipped by Flowseal.
-- LuaJIT 2.1 by Mike Pall, built into `winws2.exe`, MIT, with the Lua 5.1/5.2
-  (MIT, PUC-Rio) and dlmalloc (public domain) notices: `LuaJIT-MIT.txt`.
+  2.0.0). Covers `winws2.exe`, `nfqws2` and the `lua/` scripts shipped by
+  Flowseal.
+- LuaJIT 2.1 by Mike Pall, built into `winws2.exe` and `nfqws2`, MIT, with the
+  Lua 5.1/5.2 (MIT, PUC-Rio) and dlmalloc (public domain) notices:
+  `LuaJIT-MIT.txt`.
 - WinDivert and the Cygwin runtime: see their sections below.
 
 ## tg-ws-proxy
