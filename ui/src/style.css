@@ -82,6 +82,12 @@
   text-rendering: optimizeLegibility;
 }
 
+/* Let the Linux font renderer use the desktop's hinting and antialiasing. */
+:root[data-platform='linux'] {
+  -webkit-font-smoothing: auto;
+  text-rendering: auto;
+}
+
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; overflow: hidden; }
 body { margin: 0; background: var(--bg); overflow: hidden; }

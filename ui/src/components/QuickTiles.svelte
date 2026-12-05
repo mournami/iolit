@@ -77,7 +77,7 @@
       <h3 class="tile-t">Свои сайты</h3>
       <p class="tile-d">{sitesLine}</p>
       <div class="tile-a">
-        <button class="btn sm" onclick={() => (app.page = 'settings')}>
+        <button class="btn sm" onclick={app.openDomains}>
           <Icon name="plus" size={16} />Добавить сайт
         </button>
       </div>

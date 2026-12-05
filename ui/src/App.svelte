@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getAbortSignal, onMount } from 'svelte';
-  import { fly } from 'svelte/transition';
+  import { fade } from 'svelte/transition';
   import { tauri } from './transport';
   import Icon from './Icon.svelte';
   import { app, type Page } from './store.svelte';
@@ -120,10 +120,9 @@
           </div>
         {/if}
 
-        <!-- One short fade with a 6px rise; the old page is replaced at once.
-             Only opacity and transform, so it stays smooth without GPU help. -->
+        <!-- Keep text at its final pixel position during page changes. -->
         {#key app.page}
-          <div class="view" in:fly={{ y: 6, duration: 160 }}>
+          <div class="view" in:fade={{ duration: 160 }}>
             {#if app.page === 'overview'}
               <Overview />
             {:else}

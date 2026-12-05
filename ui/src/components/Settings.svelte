@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scrollbars } from '../scrollbars';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import { app, bundleLine, plural } from '../store.svelte';
   import { theme, type ThemeChoice } from '../theme.svelte';
@@ -53,6 +53,16 @@
   const dns = $derived(app.service?.secure_dns);
   const tg = $derived(app.telegram);
   let domain = $state('');
+  let domainSection: HTMLElement | undefined = $state();
+  let domainInput: HTMLInputElement | undefined = $state();
+  $effect(() => {
+    if (app.settingsTarget !== 'domains' || !domainInput) return;
+    app.settingsTarget = null;
+    void tick().then(() => {
+      domainSection?.scrollIntoView({ block: 'nearest' });
+      domainInput?.focus({ preventScroll: true });
+    });
+  });
 
   // Load the lists once the service answers, not on every refresh.
   const installed = $derived(app.installed);
@@ -311,7 +321,7 @@
   </div>
 
   <div class="col right">
-    <section class="panel band" aria-labelledby="domains-title">
+    <section class="panel band" aria-labelledby="domains-title" bind:this={domainSection}>
       <div class="panel-h">
         <div>
           <h2 class="h2" id="domains-title">Свои домены</h2>
@@ -320,6 +330,7 @@
       </div>
       <form class="field-row" onsubmit={submitDomain}>
         <input
+          bind:this={domainInput}
           aria-label="Домен сайта"
           placeholder="example.com"
           bind:value={domain}
@@ -475,6 +486,8 @@
   }
   .icon-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 6px;
   }
   .row-d.bad {
@@ -595,11 +608,11 @@
     color: var(--text-3);
   }
 
-  /* The brand panel takes 300px, so two columns need a wide window. */
-  @media (max-width: 1300px) {
+  /* Settings use the full page width; there is no sidebar to reserve. */
+  @media (max-width: 1000px) {
     .set {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: 'left' 'right' 'about';
+      grid-template-areas: 'right' 'left' 'about';
       grid-template-rows: auto;
     }
   }
