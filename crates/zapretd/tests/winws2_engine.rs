@@ -64,14 +64,51 @@ fn start(
     (status, output())
 }
 
+/// STATUS_DLL_INIT_FAILED: the engine did not get as far as its own code
+/// (cygwin1.dll did not start).
+const DLL_INIT_FAILED: u32 = 0xC000_0142;
+
+/// `start`, repeated up to three times when the engine fails to load before
+/// writing anything. Every repeat is printed: CI shows how often it happens
+/// and after what.
+fn attempt(
+    root: &Path,
+    data: &Path,
+    s: &zapret_core::Strategy,
+    name: &str,
+    mode: &str,
+    done: Option<&str>,
+) -> (Option<ExitStatus>, String) {
+    for n in 1.. {
+        let (status, text) = start(root, data, s, &format!("{name}-{n}"), mode, done);
+        let failed_to_load = status.and_then(|s| s.code()).map(|c| c as u32)
+            == Some(DLL_INIT_FAILED)
+            && text.trim().is_empty();
+        if !failed_to_load || n == 3 {
+            eprintln!(
+                "{name} {} {mode}: {}",
+                s.id,
+                status.map_or("ended after the init".into(), |s| format!("exit {s:?}"))
+            );
+            return (status, text);
+        }
+        eprintln!(
+            "{name} {} {mode}: 0xC0000142 without output, attempt {n}; retrying",
+            s.id
+        );
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    unreachable!()
+}
+
 fn run(root: &Path, data: &Path, s: &zapret_core::Strategy, run: usize) {
     let what = format!("{} ({})", s.id, s.description);
-    let (status, text) = start(root, data, s, &format!("{run}-dry"), "--dry-run", None);
+    let (status, text) = attempt(root, data, s, &format!("{run}-dry"), "--dry-run", None);
     assert!(
         status.is_some_and(|s| s.success()),
         "{what}: --dry-run exit {status:?}:\n{text}"
     );
-    let (status, text) = start(
+    let (status, text) = attempt(
         root,
         data,
         s,
