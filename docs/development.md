@@ -305,6 +305,12 @@ Linux uses a styled native WebKit scrollbar for each scroll area. OverlayScrollb
 is not instantiated there: WebKitGTK can paint its native scrollbar despite CSS
 hiding it, producing two visible bars. Forced-colors mode uses system styling.
 
+The experimental local AppImage packages the GUI separately from the installed
+host service. See [AppImage build and test instructions](../packaging/linux/appimage/README.md).
+Run `sh scripts/build_linux_appimage.sh`, or add `--bundle-only` to package an
+existing GUI build. This is separate from the release archive and does not change
+the system installation.
+
 ## Linux installation
 
 The archive contains an offline POSIX shell installer and init definitions for
