@@ -127,7 +127,7 @@
               <Icon name="wand" size={16} />Подобрать стратегию
             </button>
           {/if}
-          <button class="btn sm primary" disabled={!app.installed || app.busy} onclick={app.diagnose}>
+          <button class="btn sm primary check-button" disabled={!app.installed || app.busy} onclick={app.diagnose}>
             <span class="turn" class:on={turning} onanimationiteration={() => { if (!checking) turning = false; }}><Icon name="refresh" size={16} /></span>{op?.busy ? 'Проверяем…' : 'Проверить'}
           </button>
         </div>
@@ -310,9 +310,29 @@
   }
   .turn {
     display: flex;
+    width: 20px;
+    height: 20px;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    overflow: hidden;
+    contain: paint;
   }
-  .turn.on {
+  .turn :global(svg) {
+    display: block;
+    transform-origin: center;
+  }
+  .turn.on :global(svg) {
     animation: turn 1.2s linear infinite;
+  }
+  /* Avoid an opacity layer around a rotating child in WebKitGTK. */
+  .check-button:disabled {
+    opacity: 1;
+    background: color-mix(in srgb, var(--g) 45%, var(--bg));
+    color: color-mix(in srgb, var(--on-g) 65%, var(--bg));
+  }
+  .check-button:disabled :global(svg) {
+    color: inherit;
   }
   @keyframes turn {
     to {

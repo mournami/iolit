@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["appimage"],
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false,
+        "files": {
+          "/usr/share/licenses/iolit/LICENSE": "../LICENSE",
+          "/usr/share/licenses/iolit/third-party": "../licenses",
+          "/usr/share/doc/iolit/APPIMAGE.md": "../packaging/linux/appimage/README.md"
+        }
+      }
+    }
+  }
+}

@@ -307,6 +307,12 @@ Linux uses a styled native WebKit scrollbar for each scroll area. OverlayScrollb
 is not instantiated there: WebKitGTK can paint its native scrollbar despite CSS
 hiding it, producing two visible bars. Forced-colors mode uses system styling.
 
+The experimental local AppImage packages the GUI separately from the installed
+host service. See [AppImage build and test instructions](../packaging/linux/appimage/README.md).
+Run `sh scripts/build_linux_appimage.sh`, or add `--bundle-only` to package an
+existing GUI build. This is separate from the release archive and does not change
+the system installation.
+
 ## Linux installation
 
 The archive contains an offline POSIX shell installer and init definitions for
@@ -456,7 +462,7 @@ user data. On Windows, use the ordinary installed-apps uninstaller (it runs
 under `%ProgramData%/ZapretDesktop`.
 
 
-## Application release 0.4.3
+## Application release 0.5.1
 
 After pushing the release commit, wait for **Desktop build and checks** on that
 exact SHA, then run **App release** on the same ref. The release workflow requires
@@ -464,10 +470,18 @@ green checks and the existing BUNDLE_SIGNING_KEY; it does not bypass signing or
 replace an existing versioned release. Until this work is merged, select the
 `linux` branch explicitly in the workflow dispatch UI.
 
-The public `v0.4.3` release includes `Iolit-Setup.exe`,
-`Iolit-0.4.3-linux-x86_64.tar.gz` and `SHA256SUMS`. The Linux archive is downloaded
-from the successful checked run, includes GUI/service/CLI/nfqws, and is verified
+The public `v0.5.1` release includes `Iolit-Setup.exe`,
+`Iolit-0.5.1-linux-x86_64.tar.gz`, `Iolit-0.5.1-linux-x86_64.AppImage` and
+`SHA256SUMS`. Both Linux assets are downloaded from the same successful checked
+run. The archive includes GUI/service/CLI/nfqws2 and Lua scripts, and is verified
 against its VERSION, architecture and internal SHA256SUMS before publication.
+The AppImage is built on Ubuntu 24.04 after the GUI build. CI extracts it without
+FUSE and checks its architecture, embedded version, entry point, desktop file,
+licenses and library resolution. The release step verifies the checked run's
+AppImage SHA256 sidecar before publishing it. It is an alternative GUI for the
+matching installed host service; it does not install that service. It is not a
+promise of compatibility with older glibc versions or an X11/Wayland acceptance
+test. Native rendering still requires testing on the target desktop.
 The Windows signed rolling update channel remains separate; Linux users update
 by installing a new archive. A successful Linux build is not a guarantee of
 strategy effectiveness on every network or compatibility with every distro.

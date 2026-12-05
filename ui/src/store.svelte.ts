@@ -9,6 +9,11 @@ type Pending = 'enable' | 'disable' | 'strategy' | 'install' | 'diagnose' | 'sel
 
 class AppState {
   page = $state<Page>('overview');
+  settingsTarget = $state<'domains' | null>(null);
+  openDomains = () => {
+    this.settingsTarget = 'domains';
+    this.page = 'settings';
+  };
   data = $state<Snapshot | null>(null);
   /** True after the first snapshot request finished, successfully or not. */
   loaded = $state(false);
