@@ -237,11 +237,15 @@ mod tests {
             ],
         };
         let args = resolve_arguments(&s, dir.path()).unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        assert_eq!(
-            args[0],
-            format!("--lua-init=@{}", root.join("lua/blobs.lua").display())
-        );
+        // Rendered as the engine receives it: no Win32 verbatim prefix.
+        let file = dir
+            .path()
+            .join("lua")
+            .join("blobs.lua")
+            .canonicalize()
+            .unwrap();
+        let file = conventional_windows_path(&file.to_string_lossy());
+        assert_eq!(args[0], format!("--lua-init=@{file}"));
         assert_eq!(args[1], "--lua-desync=fake:blob=quic_google");
         assert_eq!(windows_engine(&s), WindowsEngine::Winws2);
         assert_eq!(
