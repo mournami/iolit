@@ -173,10 +173,10 @@ getent passwd nobody >/dev/null || fail 'Не найден пользовате�
 caller=${SUDO_USER:-${DOAS_USER:-}}
 if [ -n "$caller" ]; then id "$caller" >/dev/null || fail 'Не найден пользователь установщика.'; fi
 if [ "$force" = 0 ]; then
-    for name in nfqws byedpi ciadpi; do
+    for name in nfqws nfqws2 byedpi ciadpi; do
         for pid in $(pgrep -x "$name" || true); do
             exe=$(readlink "/proc/$pid/exe" || true)
-            [ "$exe" = "$program/runtime/linux/bin/nfqws" ] || fail "Работает другой обход ($name, PID $pid). Остановите его или используйте --force."
+            [ "$exe" = "$program/runtime/linux/bin/nfqws" ] || [ "$exe" = "$program/runtime/linux/bin/nfqws2" ] || fail "Работает другой обход ($name, PID $pid). Остановите его или используйте --force."
         done
     done
 fi

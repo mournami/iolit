@@ -127,22 +127,20 @@ impl Engine for Nfqws {
             .truncate(true)
             .open(data.join("engine.log"))?;
         let log = Arc::new(Mutex::new(log));
-        let engine = root.join("bin/nfqws");
+        let engine = root.join("bin").join(profile.engine());
         let owner = recovery::Owner::new(&engine, data)?;
         let pid_arg = format!("--pidfile={}", owner.pidfile(data).display());
         let rules = owner.rules(&nfqws::nft_rules(&profile));
         self.owner = Some((data.to_path_buf(), owner));
         let mut cmd = Command::new(engine);
         cmd.arg(pid_arg);
-        cmd.args([
-            "--qnum=200",
-            "--dpi-desync-fwmark=0x40000000",
-            "--user=nobody",
-        ])
-        .args(&profile.arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        cmd.args(["--qnum=200", profile.fwmark_option(), "--user=nobody"])
+            .args(&profile.arguments)
+            // zapret2's blobs.lua loads its .bin files relative to here.
+            .current_dir(&root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         // Cover parent death during exec. Linux clears this flag on credential changes.
         let parent = unsafe { libc::getpid() };
         unsafe {

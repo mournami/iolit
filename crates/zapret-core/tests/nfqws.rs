@@ -116,7 +116,7 @@ fn zapret2_files_stay_in_the_bundle_and_zapret_options_are_refused() {
         "--blob=tls:@bin/tls.bin",
     ])
     .unwrap();
-    assert_eq!(p.tcp, [443..=443]);
+    assert_eq!(p.tcp, vec![443..=443]);
     assert_eq!(
         p.arguments,
         [
