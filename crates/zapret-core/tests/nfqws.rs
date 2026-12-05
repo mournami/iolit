@@ -50,6 +50,86 @@ fn pinned_batches_match_linux_ports_and_arguments() {
     assert_eq!(json!(actual), expected);
 }
 
+/// Flowseal 2.0 (zapret2): the catalog that `golden.rs` checks against the
+/// .bat files, translated for nfqws2. The expected arguments were derived
+/// separately (Python) from `strategies.json`; the packet limits are zapret2's
+/// defaults.
+#[test]
+fn flowseal_2_matches_nfqws2_ports_and_arguments() {
+    let golden =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/golden/flowseal-2.0.0");
+    let catalog: Vec<Strategy> =
+        serde_json::from_slice(&fs::read(golden.join("strategies.json")).unwrap()).unwrap();
+    let rules = fs::read_to_string(golden.join("nftables.nft")).unwrap();
+    let actual: Vec<_> = catalog
+        .iter()
+        .map(|s| {
+            let p = nfqws::translate(s, "$BUNDLE", "$DATA").unwrap();
+            assert!(p.zapret2, "{}", s.id);
+            assert_eq!(p.engine(), "nfqws2");
+            assert_eq!(nfqws::nft_rules(&p), rules, "{}", s.id);
+            json!({
+                "id": s.id,
+                "tcp": p.tcp.iter().map(|r| [*r.start(), *r.end()]).collect::<Vec<_>>(),
+                "udp": p.udp.iter().map(|r| [*r.start(), *r.end()]).collect::<Vec<_>>(),
+                "arguments": p.arguments,
+            })
+        })
+        .collect();
+    let expected: serde_json::Value =
+        serde_json::from_slice(&fs::read(golden.join("nfqws2-argv.json")).unwrap()).unwrap();
+    assert_eq!(actual.len(), 24);
+    assert_eq!(json!(actual), expected);
+}
+
+#[test]
+fn zapret2_files_stay_in_the_bundle_and_zapret_options_are_refused() {
+    let lua = |args: &[&str]| {
+        let mut all = vec!["--wf-tcp-out=443", "--lua-desync=fake"];
+        all.extend_from_slice(args);
+        nfqws::translate(&strategy(&all), "/bundle", "/data")
+    };
+    for arg in [
+        "--lua-init=@lua/../x.lua",
+        "--lua-init=@/etc/x.lua",
+        "--lua-init=@bin/x.lua",
+        "--blob=x:@bin/../y.bin",
+        "--blob=x:0x0",
+        "--blob=x:/etc/passwd",
+        "--blob=../x:0x00",
+        "--lua-desync=fake:blob=@/etc/passwd",
+        "--payload=@x",
+        "--dpi-desync=fake",
+        "--wf-tcp=443",
+        "--user=root",
+        "--debug=1",
+        "--chdir=/",
+        "--writable=/tmp",
+    ] {
+        assert!(lua(&[arg]).is_err(), "{arg}");
+    }
+    let p = lua(&[
+        "--wf-tcp-empty=1",
+        "--lua-init=@@lua/zapret-lib.lua",
+        "--lua-init=zero256=string.rep(string.char(0),256)",
+        "--blob=zero4:0x00000000",
+        "--blob=tls:@bin/tls.bin",
+    ])
+    .unwrap();
+    assert_eq!(p.tcp, [443..=443]);
+    assert_eq!(
+        p.arguments,
+        [
+            "--lua-desync=fake",
+            "--lua-init=@/bundle/lua/zapret-lib.lua",
+            "--lua-init=zero256=string.rep(string.char(0),256)",
+            "--blob=zero4:0x00000000",
+            "--blob=tls:@/bundle/bin/tls.bin",
+        ]
+    );
+    assert_eq!(p.fwmark_option(), "--fwmark=0x40000000");
+}
+
 fn strategy(args: &[&str]) -> Strategy {
     Strategy {
         id: "test".into(),

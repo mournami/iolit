@@ -1,6 +1,10 @@
-//! Translate compiled Flowseal arguments into Linux capture ports and nfqws argv.
+//! Translate compiled Flowseal arguments into Linux capture ports and nfqws argv:
+//! zapret's `nfqws` for Flowseal 1.x, zapret2's `nfqws2` (Lua) for Flowseal 2.x.
 //! File references are rooted in installer-owned directories. No filesystem access.
-use crate::{Strategy, strategy};
+use crate::{
+    Strategy,
+    strategy::{self, WindowsEngine},
+};
 use anyhow::{Context, Result, bail, ensure};
 use std::ops::RangeInclusive;
 
@@ -9,6 +13,24 @@ pub struct Profile {
     pub tcp: Vec<RangeInclusive<u16>>,
     pub udp: Vec<RangeInclusive<u16>>,
     pub arguments: Vec<String>,
+    /// For zapret2's `nfqws2` (Flowseal 2.x): other binary, mark option and
+    /// packet limits.
+    pub zapret2: bool,
+}
+
+impl Profile {
+    /// Engine file inside the runtime's `bin/`.
+    pub fn engine(&self) -> &'static str {
+        if self.zapret2 { "nfqws2" } else { "nfqws" }
+    }
+    /// Mark the engine puts on its own packets; the nft rules skip them.
+    pub fn fwmark_option(&self) -> &'static str {
+        if self.zapret2 {
+            "--fwmark=0x40000000"
+        } else {
+            "--dpi-desync-fwmark=0x40000000"
+        }
+    }
 }
 
 fn ports(value: &str) -> Result<Vec<RangeInclusive<u16>>> {
@@ -41,7 +63,11 @@ fn file(value: &str, folder: &str, suffix: &str, runtime: &str) -> Result<String
 
 pub fn translate(strategy: &Strategy, runtime: &str, data: &str) -> Result<Profile> {
     strategy::validate(strategy)?;
-    let mut profile = Profile::default();
+    let zapret2 = strategy::windows_engine(strategy) == WindowsEngine::Winws2;
+    let mut profile = Profile {
+        zapret2,
+        ..Profile::default()
+    };
     for arg in &strategy.arguments {
         if arg == "--new" {
             profile.arguments.push(arg.clone());
@@ -49,9 +75,25 @@ pub fn translate(strategy: &Strategy, runtime: &str, data: &str) -> Result<Profi
         }
         let (flag, value) = arg.split_once('=').context("Missing nfqws option value")?;
         ensure!(!value.is_empty(), "Empty value for {flag}");
+        if zapret2 {
+            match zapret2_option(flag, value, runtime)? {
+                Zapret2::Ports => {}
+                Zapret2::Skip => continue,
+                Zapret2::Argument(translated) => {
+                    profile.arguments.push(format!("{flag}={translated}"));
+                    continue;
+                }
+                Zapret2::Common => ensure!(
+                    !flag.starts_with("--dpi-desync") && flag != "--ip-id",
+                    "zapret option in a zapret2 strategy: {flag}"
+                ),
+            }
+        }
         let translated = match flag {
-            "--wf-tcp" | "--wf-udp" => {
-                let dest = if flag == "--wf-tcp" {
+            "--wf-tcp" | "--wf-udp" | "--wf-tcp-out" | "--wf-udp-out"
+                if zapret2 == flag.ends_with("-out") =>
+            {
+                let dest = if flag.starts_with("--wf-tcp") {
                     &mut profile.tcp
                 } else {
                     &mut profile.udp
@@ -116,6 +158,62 @@ pub fn translate(strategy: &Strategy, runtime: &str, data: &str) -> Result<Profi
     Ok(profile)
 }
 
+enum Zapret2 {
+    /// A capture filter, handled with the 1.x ones.
+    Ports,
+    /// Only meaningful on Windows (WinDivert).
+    Skip,
+    Argument(String),
+    /// An option both engines take the same way.
+    Common,
+}
+
+/// Options of zapret2 that zapret does not have. Values that are passed on
+/// unchanged may not name files: files come only from `lua/` and `bin/`.
+fn zapret2_option(flag: &str, value: &str, runtime: &str) -> Result<Zapret2> {
+    Ok(match flag {
+        "--wf-tcp-out" | "--wf-udp-out" => Zapret2::Ports,
+        "--wf-tcp-empty" => Zapret2::Skip,
+        "--lua-init" => match value.strip_prefix('@') {
+            Some(path) => Zapret2::Argument(format!("@{}", file(path, "lua", ".lua", runtime)?)),
+            // Inline Lua from the signed catalog, one line.
+            None => Zapret2::Argument(value.to_owned()),
+        },
+        "--blob" => {
+            let (name, data) = value.split_once(':').context("Invalid blob")?;
+            ensure!(strategy::valid_id(name), "Invalid blob name: {name}");
+            let data = if let Some(hex) = data.strip_prefix("0x") {
+                ensure!(
+                    !hex.is_empty()
+                        && hex.len() % 2 == 0
+                        && hex.bytes().all(|c| c.is_ascii_hexdigit()),
+                    "Invalid inline blob {name}"
+                );
+                data.to_owned()
+            } else {
+                format!("@{}", file(data, "bin", ".bin", runtime)?)
+            };
+            Zapret2::Argument(format!("{name}:{data}"))
+        }
+        "--lua-desync" | "--payload" | "--in-range" | "--out-range" | "--name" | "--template"
+        | "--import" | "--ipcache-hostname" | "--ipcache-lifetime" => {
+            ensure!(!value.contains('@'), "File reference in {flag}");
+            Zapret2::Argument(value.to_owned())
+        }
+        _ => Zapret2::Common,
+    })
+}
+
+/// Packets of each connection sent to the queue: outgoing, incoming.
+fn packet_limits(profile: &Profile, protocol: &str) -> (u32, u32) {
+    match (profile.zapret2, protocol) {
+        // zapret2's defaults (config.default, v1.0.7).
+        (true, "tcp") => (20, 10),
+        (true, _) => (5, 3),
+        (false, _) => (6, 6),
+    }
+}
+
 /// An atomic nft transaction. Port numbers come exclusively from the translator.
 pub fn nft_rules(profile: &Profile) -> String {
     let mut text = String::from(
@@ -136,8 +234,9 @@ pub fn nft_rules(profile: &Profile) -> String {
             })
             .collect::<Vec<_>>()
             .join(", ");
+        let (out, reply) = packet_limits(profile, protocol);
         text.push_str(&format!(
-            "add rule inet iolit postrouting meta mark & 0x40000000 == 0 {protocol} dport {{ {ports} }} ct direction original ct original packets 1-6 counter queue num 200 bypass\nadd rule inet iolit prerouting meta mark & 0x40000000 == 0 {protocol} sport {{ {ports} }} ct direction reply ct reply packets 1-6 counter queue num 200 bypass\n"
+            "add rule inet iolit postrouting meta mark & 0x40000000 == 0 {protocol} dport {{ {ports} }} ct direction original ct original packets 1-{out} counter queue num 200 bypass\nadd rule inet iolit prerouting meta mark & 0x40000000 == 0 {protocol} sport {{ {ports} }} ct direction reply ct reply packets 1-{reply} counter queue num 200 bypass\n"
         ));
     }
     text
