@@ -12,7 +12,7 @@ use std::{
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
-use zapret_core::{composite, strategy, targets::TargetList};
+use zapret_core::{composite, strategy, targets::TargetList, youtube_ws};
 
 /// Starts the engine with `mode` before the strategy's arguments and waits
 /// until it exits or, if given, `done` appears in its output. Returns the exit status
@@ -172,8 +172,22 @@ fn every_flowseal_2_strategy_and_composite_starts_winws2() {
         }
     }
     assert!(composites > 0);
+    // Every other YouTube video mode, on the base strategy.
+    let modes = youtube_ws::Modes::load(&root)
+        .unwrap()
+        .expect("youtube-ws.json");
+    let mut switched = 0;
+    for mode in modes.modes.iter().filter(|m| m.id != modes.default) {
+        let mut s = modes.apply(find("general"), &mode.id).unwrap();
+        assert_ne!(s.arguments, find("general").arguments, "{}", mode.id);
+        s.description = format!("YouTube video mode {}", mode.id);
+        runs += 1;
+        run(&root, data.path(), &s, runs);
+        switched += 1;
+    }
+    assert!(switched > 0);
     eprintln!(
-        "{} strategies and {composites} composites started",
+        "{} strategies, {composites} composites and {switched} YouTube modes started",
         catalog.len()
     );
 }

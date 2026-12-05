@@ -1,5 +1,8 @@
 //! Prepare the built-in Linux runtime from the same pinned input as Windows.
-use crate::{USER_LISTS, compile_strategies, copy_tree, flowseal_archive, single_release_root};
+use crate::{
+    USER_LISTS, compile_strategies, copy_tree, flowseal_archive, single_release_root,
+    write_youtube_ws,
+};
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 use zapret_core::{bundle::extract_tar_gz, compiler, nfqws, targets};
@@ -10,7 +13,7 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     let extracted = scratch.path().join("flowseal");
     extract_tar_gz(&fs::read(archive)?, &extracted)?;
     let source = single_release_root(&extracted)?;
-    let mut catalog = compile_strategies(&source)?;
+    let (mut catalog, youtube) = compile_strategies(&source)?;
     ensure!(
         !out.exists(),
         "Linux runtime destination already exists: {}",
@@ -48,40 +51,27 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
                 continue;
             }
         };
-        for arg in &profile.arguments {
-            let Some((_, value)) = arg.split_once('=') else {
-                continue;
-            };
-            // `--lua-init=@/path`, `--blob=name:@/path`.
-            let value = value.rsplit_once('@').map_or(value, |(_, path)| path);
-            let Ok(rel) = Path::new(value).strip_prefix(&runtime) else {
-                continue;
-            };
-            let dest = runtime.join(rel);
-            if dest.is_file() {
-                continue;
-            }
-            fs::create_dir_all(dest.parent().context("Missing payload parent")?)?;
-            let src = source.join(rel);
-            if !src.exists()
-                && USER_LISTS
-                    .iter()
-                    .any(|name| rel == Path::new("lists").join(name))
-            {
-                fs::write(dest, [])?;
-            } else {
-                fs::copy(&src, dest)
-                    .with_context(|| format!("Missing payload: {}", src.display()))?;
-            }
-        }
+        add_payloads(&profile, &source, &runtime)?;
         if let Some(engine) = engine {
-            let status = Command::new(engine)
-                .args(["--dry-run", "--qnum=200"])
-                .args(&profile.arguments)
-                .current_dir(&runtime)
-                .status()?;
-            ensure!(status.success(), "nfqws rejected {}", strategy.id);
+            dry_run(engine, &profile, &runtime, &strategy.id)?;
         }
+    }
+    // Every "YouTube WS" mode must translate and start too.
+    if let Some(youtube) = &youtube {
+        let base = catalog
+            .iter()
+            .find(|s| s.supported)
+            .context("No supported Linux strategies")?;
+        for mode in &youtube.modes {
+            let variant = youtube.apply(base, &mode.id)?;
+            let profile = nfqws::translate(&variant, runtime_str, data)
+                .with_context(|| format!("YouTube mode {}", mode.id))?;
+            add_payloads(&profile, &source, &runtime)?;
+            if let Some(engine) = engine {
+                dry_run(engine, &profile, &runtime, &mode.id)?;
+            }
+        }
+        write_youtube_ws(&runtime, youtube)?;
     }
     let count = catalog.iter().filter(|s| s.supported).count();
     ensure!(count > 0, "No supported Linux strategies");
@@ -97,5 +87,45 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
         "Translated {count}/{} pinned strategies for Linux",
         catalog.len()
     );
+    Ok(())
+}
+
+/// Copies the bundle files `profile` names into the runtime being built.
+fn add_payloads(profile: &nfqws::Profile, source: &Path, runtime: &Path) -> Result<()> {
+    for arg in &profile.arguments {
+        let Some((_, value)) = arg.split_once('=') else {
+            continue;
+        };
+        // `--lua-init=@/path`, `--blob=name:@/path`.
+        let value = value.rsplit_once('@').map_or(value, |(_, path)| path);
+        let Ok(rel) = Path::new(value).strip_prefix(runtime) else {
+            continue;
+        };
+        let dest = runtime.join(rel);
+        if dest.is_file() {
+            continue;
+        }
+        fs::create_dir_all(dest.parent().context("Missing payload parent")?)?;
+        let src = source.join(rel);
+        if !src.exists()
+            && USER_LISTS
+                .iter()
+                .any(|name| rel == Path::new("lists").join(name))
+        {
+            fs::write(dest, [])?;
+        } else {
+            fs::copy(&src, dest).with_context(|| format!("Missing payload: {}", src.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn dry_run(engine: &Path, profile: &nfqws::Profile, runtime: &Path, what: &str) -> Result<()> {
+    let status = Command::new(engine)
+        .args(["--dry-run", "--qnum=200"])
+        .args(&profile.arguments)
+        .current_dir(runtime)
+        .status()?;
+    ensure!(status.success(), "nfqws rejected {what}");
     Ok(())
 }

@@ -9,8 +9,9 @@
 //!
 //! Flowseal 2.0 strategies also take two settings from `service.bat`
 //! (`%YoutubeWSOptions%`, `%YoutubeWSProfile%`). [`ServiceSettings`] reads
-//! them, as text too, in their default mode.
-use crate::{Strategy, strategy::valid_id};
+//! them, as text too: strategies are compiled in the default mode, and the
+//! other modes are listed for [`crate::youtube_ws`].
+use crate::{Strategy, strategy::valid_id, youtube_ws};
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
 
@@ -96,6 +97,14 @@ pub struct ServiceSettings {
 struct YoutubeWs {
     /// The mode `service.bat` starts with, e.g. `ws-disorder`.
     mode: String,
+    /// Every mode `service.bat` offers, the default one among them.
+    modes: Vec<YoutubeWsText>,
+}
+
+/// The two `service.bat` variables as one mode sets them.
+#[derive(Debug, Clone, PartialEq)]
+struct YoutubeWsText {
+    mode: String,
     /// `%YoutubeWSOptions%`: global options; empty when the mode is `disabled`.
     options: String,
     /// `%YoutubeWSProfile%`: one profile and its `--new`; empty when disabled.
@@ -133,45 +142,59 @@ impl ServiceSettings {
                 modes.push(youtube_ws_mode(rest)?);
             }
         }
-        let (_, actions, extra) = modes
+        let mode = modes
             .iter()
-            .find(|(name, _, _)| name.eq_ignore_ascii_case(mode))
-            .with_context(|| format!("service.bat: нет режима YouTube WS «{mode}»"))?;
-        if mode.eq_ignore_ascii_case("disabled") {
-            return Ok(Self {
-                youtube_ws: Some(YoutubeWs {
-                    mode: mode.to_owned(),
-                    options: String::new(),
-                    profile: String::new(),
-                }),
-            });
-        }
-        if !lines.contains(&r#"if /i "%YoutubeWSMode%"=="disabled" exit /b 0"#) {
-            bail!("service.bat: не найдено отключение YouTube WS");
-        }
-        let mut options = single(r#"set "YoutubeWSOptions="#)?.to_owned();
-        if !extra.is_empty() {
-            if !lines.contains(
-                &r#"if defined YoutubeWSExtra set "YoutubeWSOptions=%YoutubeWSOptions% %YoutubeWSExtra%""#,
-            ) {
-                bail!("service.bat: не найдено добавление YoutubeWSExtra");
-            }
-            options = format!("{options} {extra}");
-        }
-        let profile = single(r#"set "YoutubeWSProfile="#)?;
-        if profile.matches("%YoutubeWSActions%").count() != 1 {
-            bail!("service.bat: в профиле YouTube WS ожидалось одно %YoutubeWSActions%");
-        }
-        let profile = profile.replace("%YoutubeWSActions%", actions);
-        // service.bat runs winws2 from bin and names its Lua files from there.
-        let local = |text: &str| text.replace(r#"@"..\lua\"#, r#"@"%LUA%"#);
+            .map(|(name, _, _)| name.as_str())
+            .find(|name| name.eq_ignore_ascii_case(mode))
+            .with_context(|| format!("service.bat: нет режима YouTube WS «{mode}»"))?
+            .to_owned();
+        let texts = modes
+            .iter()
+            .map(|(name, actions, extra)| youtube_ws_text(&lines, &single, name, actions, extra))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
-            youtube_ws: Some(YoutubeWs {
-                mode: mode.to_owned(),
-                options: local(&options),
-                profile: local(&profile),
-            }),
+            youtube_ws: Some(YoutubeWs { mode, modes: texts }),
         })
+    }
+
+    /// The modes a user may switch between, for `youtube-ws.json`. `None` for
+    /// releases without them and when the default mode is `disabled` (there is
+    /// then no profile in the strategies to replace).
+    pub fn youtube_ws_modes(&self) -> Result<Option<youtube_ws::Modes>> {
+        let Some(ws) = &self.youtube_ws else {
+            return Ok(None);
+        };
+        if ws.mode == youtube_ws::DISABLED {
+            return Ok(None);
+        }
+        let arguments = |text: &str| -> Result<Vec<String>> {
+            tokenize(text.to_owned())?
+                .iter()
+                .map(|token| convert_argument(token))
+                .collect()
+        };
+        let modes = ws
+            .modes
+            .iter()
+            .map(|text| {
+                let mut profile = arguments(&text.profile)?;
+                if !profile.is_empty() && profile.pop().as_deref() != Some("--new") {
+                    bail!("service.bat: профиль YouTube WS должен кончаться на --new");
+                }
+                Ok(youtube_ws::Mode {
+                    id: text.mode.clone(),
+                    options: arguments(&text.options)?,
+                    profile,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let modes = youtube_ws::Modes {
+            schema: 1,
+            default: ws.mode.clone(),
+            modes,
+        };
+        modes.validate()?;
+        Ok(Some(modes))
     }
 
     /// The "YouTube WS" mode the strategies were compiled with, if any.
@@ -187,10 +210,56 @@ impl ServiceSettings {
         let Some(ws) = &self.youtube_ws else {
             bail!("Стратегии нужен service.bat с настройкой YouTube WS");
         };
+        let text = ws
+            .modes
+            .iter()
+            .find(|text| text.mode == ws.mode)
+            .context("service.bat: нет режима YouTube WS по умолчанию")?;
         Ok(invocation
-            .replace(YOUTUBE_WS_VARS[0], &ws.options)
-            .replace(YOUTUBE_WS_VARS[1], &ws.profile))
+            .replace(YOUTUBE_WS_VARS[0], &text.options)
+            .replace(YOUTUBE_WS_VARS[1], &text.profile))
     }
+}
+
+/// What `service.bat` puts into its two variables for one mode.
+fn youtube_ws_text<'a>(
+    lines: &[&'a str],
+    single: &dyn Fn(&str) -> Result<&'a str>,
+    mode: &str,
+    actions: &str,
+    extra: &str,
+) -> Result<YoutubeWsText> {
+    if mode.eq_ignore_ascii_case(youtube_ws::DISABLED) {
+        return Ok(YoutubeWsText {
+            mode: youtube_ws::DISABLED.into(),
+            options: String::new(),
+            profile: String::new(),
+        });
+    }
+    if !lines.contains(&r#"if /i "%YoutubeWSMode%"=="disabled" exit /b 0"#) {
+        bail!("service.bat: не найдено отключение YouTube WS");
+    }
+    let mut options = single(r#"set "YoutubeWSOptions="#)?.to_owned();
+    if !extra.is_empty() {
+        if !lines.contains(
+            &r#"if defined YoutubeWSExtra set "YoutubeWSOptions=%YoutubeWSOptions% %YoutubeWSExtra%""#,
+        ) {
+            bail!("service.bat: не найдено добавление YoutubeWSExtra");
+        }
+        options = format!("{options} {extra}");
+    }
+    let profile = single(r#"set "YoutubeWSProfile="#)?;
+    if profile.matches("%YoutubeWSActions%").count() != 1 {
+        bail!("service.bat: в профиле YouTube WS ожидалось одно %YoutubeWSActions%");
+    }
+    let profile = profile.replace("%YoutubeWSActions%", actions);
+    // service.bat runs winws2 from bin and names its Lua files from there.
+    let local = |text: &str| text.replace(r#"@"..\lua\"#, r#"@"%LUA%"#);
+    Ok(YoutubeWsText {
+        mode: mode.to_owned(),
+        options: local(&options),
+        profile: local(&profile),
+    })
 }
 
 /// `<name> ["<actions>" ["<extra>"]]` after `call :youtube_ws_mode`.

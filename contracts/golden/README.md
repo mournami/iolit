@@ -3,7 +3,8 @@
 `flowseal-2.0.0/` holds the 24 `general*.bat` inputs and `service.bat` of the
 release pinned in `resources/upstream.lock.json`, byte for byte, never executed.
 `service.bat` is read only for the YouTube WS settings of its default mode.
-`strategies.json` is the compiler's output (`zbuild prepare-windows`).
+`strategies.json` is the compiler's output (`zbuild prepare-windows`), and
+`youtube-ws.json` is the list of every YouTube WS mode written next to it.
 `winws2-argv.json` and `nfqws2-argv.json` were derived separately (Python)
 from `strategies.json`: final winws2 arguments on Windows, and nfqws2 arguments
 with capture ports on Linux. `nftables.nft` uses zapret2's default packet
