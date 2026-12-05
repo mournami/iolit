@@ -15,6 +15,20 @@ Windows binary/data bundle: Flowseal release 1.10.4, SHA256 in
 the revision providing that license is recorded separately in the lockfile.
 Underlying engines: https://github.com/bol-van/zapret (MIT).
 
+## Flowseal 2.x / zapret2 (winws2)
+
+Flowseal 2.0 bundles run zapret2 (`winws2.exe`) with Lua scripts instead of
+zapret (`winws.exe`). The app supports them since 0.4.4; the published bundle
+stays on Flowseal 1.x until testers confirm 2.x.
+
+- zapret2 by bol-van, https://github.com/bol-van/zapret2, MIT, copyright
+  2016-2026 bol-van: `zapret2-MIT.txt` (from `docs/LICENSE.txt` at v1.0.7,
+  commit `038c97e5819df10f8e8c22a2f1fffe57f2f7379b`, the build in Flowseal
+  2.0.0). Covers `winws2.exe` and the `lua/` scripts shipped by Flowseal.
+- LuaJIT 2.1 by Mike Pall, built into `winws2.exe`, MIT, with the Lua 5.1/5.2
+  (MIT, PUC-Rio) and dlmalloc (public domain) notices: `LuaJIT-MIT.txt`.
+- WinDivert and the Cygwin runtime: see their sections below.
+
 ## tg-ws-proxy
 
 `crates/zapretd/src/telegram/` is a Rust port of the core of
