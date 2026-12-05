@@ -1,3 +1,18 @@
+# Flowseal 2.0.0 snapshot (pinned)
+
+`flowseal-2.0.0/` holds the 24 `general*.bat` inputs and `service.bat` of the
+release pinned in `resources/upstream.lock.json`, byte for byte, never executed.
+`service.bat` is read only for the YouTube WS settings of its default mode.
+`strategies.json` is the compiler's output (`zbuild prepare-windows`).
+`winws2-argv.json` and `nfqws2-argv.json` were derived separately (Python)
+from `strategies.json`: final winws2 arguments on Windows, and nfqws2 arguments
+with capture ports on Linux. `nftables.nft` uses zapret2's default packet
+counts. CI starts the real winws2 (zapret2 v1.0.7) with every strategy and with
+composites; Linux CI runs nfqws2 v1.0.7 from the zapret2 release.
+
+`flowseal-1.10.4/` below stays as the last Flowseal 1.x bundle, which copies
+before 0.5.0 keep running from the `bundle` channel.
+
 # Flowseal 1.10.4 snapshot
 
 The 22 `general*.bat` inputs are copied byte-for-byte from the release pinned in

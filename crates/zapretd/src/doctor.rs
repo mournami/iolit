@@ -27,8 +27,11 @@ const DNS_WAIT: Duration = Duration::from_secs(3);
 /// Engine state comes from the controller; the rest is read here. Slow
 /// (a DNS query), so callers run it on a blocking thread.
 pub fn facts(root: &Path, data: &Path, mut engine: Facts) -> Facts {
-    engine.engine_files =
-        root.join("bin/winws.exe").is_file() && root.join("bin/WinDivert64.sys").is_file();
+    // winws for Flowseal 1.x bundles, winws2 for 2.x.
+    engine.engine_files = ["bin/winws.exe", "bin/winws2.exe"]
+        .iter()
+        .any(|exe| root.join(exe).is_file())
+        && root.join("bin/WinDivert64.sys").is_file();
     engine.engine_dir = root.to_string_lossy().into_owned();
     engine.secure_dns = crate::secure_dns::state(data);
     engine.dns = crate::secure_dns::system_resolves("www.youtube.com", DNS_WAIT);

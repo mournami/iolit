@@ -4,11 +4,11 @@
 
 # Iolit
 
-**Gets YouTube, Discord and Telegram working again on Windows.**
+**Gets YouTube, Discord and Telegram working again on Windows and Linux (experimental for now).**
 
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-informational)
-![engine](https://img.shields.io/badge/engine-winws%20%2B%20WinDivert-2e8b57)
+![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20(experimental)-informational)
+![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
 
 English · [Русский](README.ru.md)
 
@@ -16,13 +16,13 @@ English · [Русский](README.ru.md)
 
 <!-- Screenshot of the main window on Windows goes here: docs/assets/main-window.png -->
 
-Iolit brings back YouTube, Discord and Telegram on Windows where they are
-throttled or blocked. Install it, press a button, and it finds a working
+Iolit brings back YouTube, Discord and Telegram on Windows and Linux where
+they are throttled or blocked. The Linux version is experimental for now. Install it, press a button, and it finds a working
 strategy, keeps an eye on it and updates itself. There is no VPN and no server
 of ours in the middle: your traffic goes straight from your computer, as it
 always did.
 
-Under the hood are the [zapret](https://github.com/bol-van/zapret) engine by
+Under the hood are the [zapret2](https://github.com/bol-van/zapret2) engine by
 bol-van, the
 [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)
 strategies by Flowseal, and our Rust port of his
@@ -30,23 +30,25 @@ strategies by Flowseal, and our Rust port of his
 administrator; if your provider changes something, the «Починить» (repair)
 button is enough.
 
-## Linux x86_64
+## Linux x86_64 (experimental)
 
-Release 0.4.3 adds a Linux archive with the GTK desktop client, service, CLI and
-nfqws. Download `Iolit-0.4.3-linux-x86_64.tar.gz` from the release, then:
+Releases include a Linux archive with the GTK desktop client, service, CLI and
+nfqws2. Download `Iolit-<version>-linux-x86_64.tar.gz` from the
+[latest release](https://github.com/mournami/iolit/releases/latest), then:
 
 ```sh
-tar -xzf Iolit-0.4.3-linux-x86_64.tar.gz
+tar -xzf Iolit-*-linux-x86_64.tar.gz
 sudo sh iolit/install.sh
 ```
 
 Log out and back in for the `iolit` group, then run `iolit-gui` as your regular
-user. Requires nftables/NFQUEUE, GTK3, WebKitGTK 4.1 and AppIndicator. Tested on
-Arch/EndeavourOS; the GUI needs compatible system libraries. Strategy results
+user. Requires nftables/NFQUEUE, GTK3, WebKitGTK 4.1 and AppIndicator. Linux support is
+experimental: earlier releases were tried on Arch/EndeavourOS, other
+distributions are not verified, and the GUI needs compatible system libraries. Strategy results
 depend on the network; homepage probes do not confirm YouTube playback. Linux
 updates are installed from a new archive. See [development notes](docs/development.md).
 
-## Quick start
+## Quick start (Windows)
 
 1. Download **`Iolit-Setup.exe`** from the
    [latest release](https://github.com/mournami/iolit/releases/latest).
@@ -99,7 +101,7 @@ is only given to projects that are visibly in use.
 ## How it works
 
 ```
- Iolit window  ──named pipe──▶  zapretd service (SYSTEM)  ──▶  winws + WinDivert
+ Iolit window  ──named pipe──▶  zapretd service (SYSTEM)  ──▶  winws2 + WinDivert
  (no admin rights)              selection, checks, Doctor,     unmodified engine
                                 updates, secure DNS            binaries
 ```
@@ -107,7 +109,9 @@ is only given to projects that are visibly in use.
 The window runs without administrator rights. Everything that needs them is
 done by the `zapretd` service, which only accepts a fixed set of commands and
 never runs paths or scripts it is handed. The engine is the unmodified
-`winws.exe` and WinDivert driver, pinned to a known version. We never run
+`winws2.exe` and WinDivert driver, pinned to a known version. On Linux the
+service talks to the window over a Unix socket and runs the unmodified
+`nfqws2` with nftables. We never run
 Flowseal's `.bat` files: in CI our strategy compiler, written in Rust, reads
 them and turns them into a signed bundle. The app checks every update against a
 key built into it.
@@ -208,7 +212,8 @@ What the app sends over the network is described in the
 We did not invent the bypass and did not build it. We put it into one app and
 added selection, checks and updates. Thanks to:
 
-- [bol-van/zapret](https://github.com/bol-van/zapret): the `winws` engine.
+- [bol-van/zapret2](https://github.com/bol-van/zapret2): the `winws2` and
+  `nfqws2` engines.
 - [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube):
   the strategies and lists (MIT).
 - [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy): the Telegram

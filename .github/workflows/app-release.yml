@@ -161,7 +161,7 @@ jobs:
             echo
             echo "Linux x86_64: скачайте **$linux_archive**, распакуйте и выполните \`sudo sh iolit/install.sh\`. После перелогина запускайте \`iolit-gui\` от обычного пользователя."
             echo
-            echo "Для GUI нужны GTK3, WebKitGTK 4.1 и AppIndicator; для движка — nftables и NFQUEUE. Сборка включает службу, CLI, GUI и nfqws. Проверена на Arch/EndeavourOS; совместимость с другими дистрибутивами требует проверки."
+            echo "Для GUI нужны GTK3, WebKitGTK 4.1 и AppIndicator; для движка — nftables и NFQUEUE. Сборка включает службу, CLI, GUI и nfqws2. Linux-версия пока экспериментальная; совместимость с дистрибутивами требует проверки."
             echo
             echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео. Linux-обновления устанавливаются из нового архива."
             echo

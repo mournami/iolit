@@ -598,7 +598,8 @@ fn stop_windivert() -> Result<()> {
         single_instance()
     })?;
     step("Остановка winws", |notes| {
-        notes.push(match end_processes("winws.exe", None)? {
+        let count = end_processes("winws.exe", None)? + end_processes("winws2.exe", None)?;
+        notes.push(match count {
             0 => "не был запущен".to_owned(),
             count => format!("остановлено процессов: {count}"),
         });

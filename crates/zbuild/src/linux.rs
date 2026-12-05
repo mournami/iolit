@@ -1,5 +1,5 @@
 //! Prepare the built-in Linux runtime from the same pinned input as Windows.
-use crate::{USER_LISTS, compile_strategies, flowseal_archive, single_release_root};
+use crate::{USER_LISTS, compile_strategies, copy_tree, flowseal_archive, single_release_root};
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path, process::Command};
 use zapret_core::{bundle::extract_tar_gz, compiler, nfqws, targets};
@@ -27,6 +27,18 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     let runtime_str = runtime.to_str().context("Non-UTF-8 staging path")?;
     let data = scratch.path().to_str().context("Non-UTF-8 scratch path")?;
     fs::write(scratch.path().join("user-domains.txt"), [])?;
+    // Flowseal 2.x (zapret2): the Lua scripts, and the .bin files blobs.lua
+    // loads by name relative to the engine's working directory.
+    if source.join("lua").is_dir() {
+        copy_tree(&source.join("lua"), &runtime.join("lua"))?;
+        fs::create_dir_all(runtime.join("bin"))?;
+        for entry in fs::read_dir(source.join("bin"))? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|e| e == "bin") {
+                fs::copy(&path, runtime.join("bin").join(path.file_name().unwrap()))?;
+            }
+        }
+    }
     for strategy in &mut catalog {
         let profile = match nfqws::translate(strategy, runtime_str, data) {
             Ok(p) => p,
@@ -40,6 +52,8 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
             let Some((_, value)) = arg.split_once('=') else {
                 continue;
             };
+            // `--lua-init=@/path`, `--blob=name:@/path`.
+            let value = value.rsplit_once('@').map_or(value, |(_, path)| path);
             let Ok(rel) = Path::new(value).strip_prefix(&runtime) else {
                 continue;
             };
@@ -64,6 +78,7 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
             let status = Command::new(engine)
                 .args(["--dry-run", "--qnum=200"])
                 .args(&profile.arguments)
+                .current_dir(&runtime)
                 .status()?;
             ensure!(status.success(), "nfqws rejected {}", strategy.id);
         }

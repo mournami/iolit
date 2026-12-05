@@ -115,7 +115,9 @@ impl Engine for Winws {
             .open(data.join("engine.log"))?;
         let log = Arc::new(std::sync::Mutex::new(log));
         let job = Job::new()?;
-        let mut child = Command::new(root.join("bin/winws.exe"))
+        // Flowseal 2.0 strategies run on zapret2's winws2.
+        let exe = strategy::windows_engine(strategy).file();
+        let mut child = Command::new(root.join("bin").join(exe))
             .args(&args)
             .current_dir(root)
             .stdin(Stdio::null())
@@ -123,7 +125,9 @@ impl Engine for Winws {
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .context("Не удалось запустить winws. Проверьте драйвер WinDivert и антивирус.")?;
+            .with_context(|| {
+                format!("Не удалось запустить {exe}. Проверьте драйвер WinDivert и антивирус.")
+            })?;
         if let Some(stdout) = child.stdout.take() {
             capture_output(stdout, log.clone());
         }
@@ -138,7 +142,7 @@ impl Engine for Winws {
         tokio::time::sleep(Duration::from_millis(800)).await;
         if let Some(exit) = child.try_wait()? {
             let details = log_tail(&data.join("engine.log")).join("\n");
-            bail!("winws завершился при запуске: {exit}.\n{details}");
+            bail!("{exe} завершился при запуске: {exit}.\n{details}");
         }
         self.child = Some(child);
         self.job = Some(job);

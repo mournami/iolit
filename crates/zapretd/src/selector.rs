@@ -154,11 +154,11 @@ pub async fn auto_select<B: Backend, P: Probes>(
             .iter()
             .map(|r| (r.id.clone(), r.name.clone()))
             .collect();
-        let keep: BTreeSet<String> = if focus.is_some() {
-            passed(&baseline)
-        } else {
-            BTreeSet::new()
-        };
+        // What works now must keep working: in a repair with the running
+        // strategy, in a full selection without bypass. Otherwise a composite
+        // that fixes YouTube could be kept although it broke the plain
+        // internet check (`www.gstatic.com` is on the Google list).
+        let keep: BTreeSet<String> = passed(&baseline);
         // Checks that fail now: what selection has to fix.
         let needed: BTreeSet<String> = baseline
             .iter()
@@ -284,8 +284,8 @@ pub async fn auto_select<B: Backend, P: Probes>(
             skipped.push(format!("{} ({})", composite::NAME, first_line(&e)));
             return Ok(None);
         }
-        // The composite must pass, twice, everything some strategy fixed and,
-        // in a repair, everything that worked before.
+        // The composite must pass, twice, everything some strategy fixed and
+        // everything that worked before.
         let reachable: BTreeSet<String> = winners.keys().cloned().collect();
         let required: BTreeSet<String> = reachable.union(&keep).cloned().collect();
         for _ in 0..2 {

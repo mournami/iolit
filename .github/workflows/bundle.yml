@@ -2,8 +2,10 @@ name: Strategy bundle
 # Publishes a signed strategy bundle whenever its contents differ from the
 # published one: a new Flowseal release, or our own change (targets.json, lists,
 # the strategy compiler). Published at once into the rolling pre-release
-# `bundle` (one release, files replaced); `releases/latest` belongs to app
-# versions. Clients install it automatically and silently and roll it back if
+# `bundle2` (one release, files replaced); `releases/latest` belongs to app
+# versions. `bundle2` carries Flowseal 2.x (zapret2, winws2) for Iolit 0.5.0
+# and later; `bundle` stays on the last Flowseal 1.x bundle for 0.4.x, which
+# cannot run winws2. Clients install it automatically and silently and roll it back if
 # their checks get worse (owner's decisions, 14.11 and 15.11.2026). Scheduled
 # runs happen only on the default branch.
 on:
@@ -33,6 +35,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
+      # Release and mirror branch the clients of this app line read.
+      CHANNEL: bundle2
+      MIRROR: mirror-bundle2
     steps:
       - uses: actions/checkout@v6
       - name: Find the latest Flowseal release
@@ -51,6 +56,13 @@ jobs:
           newest=$(printf '%s\n%s\n' "$pinned" "$tag" | sort -V | tail -n1)
           # Never go below the version the installer ships.
           if [ "$newest" != "$tag" ]; then tag="$pinned"; fi
+          # A new major version changes the engine (2.0 moved to winws2 and
+          # Lua), which installed apps cannot run: stay on the pinned one
+          # until the app supports it and the pin moves to that major.
+          if [ "${tag%%.*}" != "${pinned%%.*}" ]; then
+            echo "::warning::Flowseal $tag is a new major version; the bundle stays on $pinned until the app supports it"
+            tag="$pinned"
+          fi
           echo "Flowseal latest $tag, pinned $pinned"
           {
             echo "tag=$tag"
@@ -87,7 +99,7 @@ jobs:
           set -euo pipefail
           cargo build -p zbuild --locked
           target/debug/zbuild prepare-windows
-          cmp resources/runtime/windows/strategies.json contracts/golden/flowseal-1.10.4/strategies.json
+          cmp resources/runtime/windows/strategies.json "contracts/golden/flowseal-$PINNED/strategies.json"
           rm -rf work/base-windows && cp -r resources/runtime/windows work/base-windows
           if [ "$TAG" != "$PINNED" ]; then
             # Fails with the compiler's error if any new .bat cannot be parsed or a payload is missing.
@@ -107,7 +119,7 @@ jobs:
           target/debug/zbuild bundle --version "$version" --flowseal "$TAG" --out "$out"
           jq -S .files "$out/manifest.unsigned.json" > work/new-files.json
           # The published bundle's file list, from its signed manifest.
-          if gh release download bundle --repo "$GITHUB_REPOSITORY" --pattern manifest.json --dir work/latest 2>/dev/null; then
+          if gh release download "$CHANNEL" --repo "$GITHUB_REPOSITORY" --pattern manifest.json --dir work/latest 2>/dev/null; then
             jq -r .payload work/latest/manifest.json | base64 -d | jq -S .files > work/old-files.json
           else
             echo '[]' > work/old-files.json
@@ -156,15 +168,15 @@ jobs:
           VERSION: ${{ steps.bundle.outputs.version }}
         run: |
           set -euo pipefail
-          # Clients read releases/download/bundle/manifest.json.
-          if ! gh release view bundle --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create bundle --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
-              --target "$GITHUB_SHA" --title "Служебный: наборы стратегий" --notes "Подготовка"
+          # Clients read releases/download/$CHANNEL/manifest.json.
+          if ! gh release view "$CHANNEL" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$CHANNEL" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "Служебный: наборы стратегий (Iolit 0.5+)" --notes "Подготовка"
           fi
           archive="bundle-$VERSION.tar.gz"
           # The archive first: a manifest never names a missing file.
-          gh release upload bundle --repo "$GITHUB_REPOSITORY" --clobber "work/bundle/$archive"
-          gh release upload bundle --repo "$GITHUB_REPOSITORY" --clobber work/bundle/manifest.json
+          gh release upload "$CHANNEL" --repo "$GITHUB_REPOSITORY" --clobber "work/bundle/$archive"
+          gh release upload "$CHANNEL" --repo "$GITHUB_REPOSITORY" --clobber work/bundle/manifest.json
           {
             echo "Служебный релиз, отсюда установленные копии сами берут наборы стратегий."
             echo "Чтобы скачать программу, откройте последний релиз «Iolit X.Y.Z»."
@@ -173,11 +185,11 @@ jobs:
             echo
             cat work/bundle/notes.md
           } > work/bundle/release.md
-          gh release edit bundle --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
-            --title "Служебный: наборы стратегий" --notes-file work/bundle/release.md
-          for old in $(gh release view bundle --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+          gh release edit "$CHANNEL" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --title "Служебный: наборы стратегий (Iolit 0.5+)" --notes-file work/bundle/release.md
+          for old in $(gh release view "$CHANNEL" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
               | grep '^bundle-.*\.tar\.gz$' | grep -vxF "$archive"); do
-            gh release delete-asset bundle "$old" --repo "$GITHUB_REPOSITORY" --yes
+            gh release delete-asset "$CHANNEL" "$old" --repo "$GITHUB_REPOSITORY" --yes
           done
       - name: Mirror the published bundle
         # Runs every hour, so the mirror also catches up after a failed run.
@@ -185,10 +197,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/mirror
-          gh release download bundle --repo "$GITHUB_REPOSITORY" --clobber --dir work/mirror \
+          gh release download "$CHANNEL" --repo "$GITHUB_REPOSITORY" --clobber --dir work/mirror \
             --pattern manifest.json --pattern 'bundle-*.tar.gz'
           files=(work/mirror/manifest.json work/mirror/bundle-*.tar.gz)
-          if git fetch -q --depth 1 origin mirror-bundle 2>/dev/null; then
+          if git fetch -q --depth 1 origin "$MIRROR" 2>/dev/null; then
             if git show FETCH_HEAD:manifest.json | cmp -s - work/mirror/manifest.json; then
               echo "The mirror already holds this bundle"
               exit 0
@@ -201,5 +213,5 @@ jobs:
               files+=("work/mirror/$previous")
             fi
           fi
-          sh scripts/push_mirror.sh mirror-bundle "${files[@]}"
+          sh scripts/push_mirror.sh "$MIRROR" "${files[@]}"
 

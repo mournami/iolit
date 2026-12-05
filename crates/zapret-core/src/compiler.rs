@@ -1,11 +1,15 @@
 //! Flowseal `.bat` strategy compiler: the only place batch files are parsed.
 //!
 //! Batch files are read as text and never executed. Only the single
-//! `start ... winws.exe <args>` line is used; everything else is ignored.
-//! The output matches the phase-0 Python importer (see the golden fixtures)
-//! except for cmd caret escapes, which that importer kept literally: `^!`
-//! reached winws as a file name. Unknown or ambiguous syntax is rejected
-//! instead of guessed.
+//! `start ... winws.exe <args>` line is used (`winws2.exe` from Flowseal 2.0,
+//! the zapret2 engine); everything else is ignored. The output matches the
+//! phase-0 Python importer (see the golden fixtures) except for cmd caret
+//! escapes, which that importer kept literally: `^!` reached winws as a file
+//! name. Unknown or ambiguous syntax is rejected instead of guessed.
+//!
+//! Flowseal 2.0 strategies also take two settings from `service.bat`
+//! (`%YoutubeWSOptions%`, `%YoutubeWSProfile%`). [`ServiceSettings`] reads
+//! them, as text too, in their default mode.
 use crate::{Strategy, strategy::valid_id};
 use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
@@ -15,6 +19,15 @@ pub const IMPORTED_DESCRIPTION: &str =
 
 /// Compile one Flowseal batch file. `file_name` is the bare name, e.g. `general (ALT).bat`.
 pub fn compile_batch(file_name: &str, bytes: &[u8]) -> Result<Strategy> {
+    compile_batch_with(file_name, bytes, &ServiceSettings::default())
+}
+
+/// [`compile_batch`] with the settings of the release's `service.bat`.
+pub fn compile_batch_with(
+    file_name: &str,
+    bytes: &[u8],
+    service: &ServiceSettings,
+) -> Result<Strategy> {
     let name = file_name
         .strip_suffix(".bat")
         .filter(|stem| !stem.is_empty() && !stem.contains(['/', '\\']))
@@ -26,6 +39,9 @@ pub fn compile_batch(file_name: &str, bytes: &[u8]) -> Result<Strategy> {
     if invocation.contains('!') && text.to_ascii_lowercase().contains("enabledelayedexpansion") {
         bail!("{file_name}: «!» при включённом EnableDelayedExpansion не поддерживается");
     }
+    let invocation = service
+        .expand(&invocation)
+        .with_context(|| file_name.to_owned())?;
     let tokens = tokenize(invocation).with_context(|| file_name.to_owned())?;
     let arguments = convert(tokens).with_context(|| file_name.to_owned())?;
     let id = strategy_id(name);
@@ -45,9 +61,17 @@ pub fn compile_batch(file_name: &str, bytes: &[u8]) -> Result<Strategy> {
 pub fn compile_catalog<'a>(
     inputs: impl IntoIterator<Item = (&'a str, &'a [u8])>,
 ) -> Result<Vec<Strategy>> {
+    compile_catalog_with(inputs, &ServiceSettings::default())
+}
+
+/// [`compile_catalog`] with the settings of the release's `service.bat`.
+pub fn compile_catalog_with<'a>(
+    inputs: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+    service: &ServiceSettings,
+) -> Result<Vec<Strategy>> {
     let mut catalog = inputs
         .into_iter()
-        .map(|(name, bytes)| compile_batch(name, bytes))
+        .map(|(name, bytes)| compile_batch_with(name, bytes, service))
         .collect::<Result<Vec<_>>>()?;
     let mut ids = HashSet::new();
     if let Some(dup) = catalog.iter().find(|s| !ids.insert(s.id.clone())) {
@@ -58,6 +82,147 @@ pub fn compile_catalog<'a>(
     }
     catalog.sort_by(|a, b| (a.id != "general", &a.id).cmp(&(b.id != "general", &b.id)));
     Ok(catalog)
+}
+
+/// What Flowseal 2.0's `service.bat` puts into every strategy: the options of
+/// the "YouTube WS" profile for googlevideo in the mode a fresh installation
+/// gets. Empty for releases without it (1.x).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ServiceSettings {
+    youtube_ws: Option<YoutubeWs>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct YoutubeWs {
+    /// The mode `service.bat` starts with, e.g. `ws-disorder`.
+    mode: String,
+    /// `%YoutubeWSOptions%`: global options; empty when the mode is `disabled`.
+    options: String,
+    /// `%YoutubeWSProfile%`: one profile and its `--new`; empty when disabled.
+    profile: String,
+}
+
+const YOUTUBE_WS_VARS: [&str; 2] = ["%YoutubeWSOptions%", "%YoutubeWSProfile%"];
+
+impl ServiceSettings {
+    /// Reads the "YouTube WS" settings from `service.bat` text. Only the
+    /// fixed statements below are understood; any other shape is rejected so
+    /// that a changed `service.bat` stops the import instead of being guessed.
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let text = std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+            .context("service.bat: файл не в UTF-8")?;
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        if !lines.iter().any(|l| l.contains("YoutubeWS")) {
+            return Ok(Self::default());
+        }
+        let single = |prefix: &str| -> Result<&str> {
+            // `set "Name="` lines only reset the variable.
+            let mut found = lines
+                .iter()
+                .filter_map(|l| l.strip_prefix(prefix)?.strip_suffix('"'))
+                .filter(|value| !value.is_empty());
+            match (found.next(), found.next()) {
+                (Some(value), None) => Ok(value),
+                _ => bail!("service.bat: ожидалась одна строка «{prefix}…\"»"),
+            }
+        };
+        let mode = single(r#"if not exist "%YoutubeWSFile%" set "YoutubeWSRequestedMode="#)?;
+        let mut modes = Vec::new();
+        for line in &lines {
+            if let Some(rest) = line.strip_prefix("call :youtube_ws_mode ") {
+                modes.push(youtube_ws_mode(rest)?);
+            }
+        }
+        let (_, actions, extra) = modes
+            .iter()
+            .find(|(name, _, _)| name.eq_ignore_ascii_case(mode))
+            .with_context(|| format!("service.bat: нет режима YouTube WS «{mode}»"))?;
+        if mode.eq_ignore_ascii_case("disabled") {
+            return Ok(Self {
+                youtube_ws: Some(YoutubeWs {
+                    mode: mode.to_owned(),
+                    options: String::new(),
+                    profile: String::new(),
+                }),
+            });
+        }
+        if !lines.contains(&r#"if /i "%YoutubeWSMode%"=="disabled" exit /b 0"#) {
+            bail!("service.bat: не найдено отключение YouTube WS");
+        }
+        let mut options = single(r#"set "YoutubeWSOptions="#)?.to_owned();
+        if !extra.is_empty() {
+            if !lines.contains(
+                &r#"if defined YoutubeWSExtra set "YoutubeWSOptions=%YoutubeWSOptions% %YoutubeWSExtra%""#,
+            ) {
+                bail!("service.bat: не найдено добавление YoutubeWSExtra");
+            }
+            options = format!("{options} {extra}");
+        }
+        let profile = single(r#"set "YoutubeWSProfile="#)?;
+        if profile.matches("%YoutubeWSActions%").count() != 1 {
+            bail!("service.bat: в профиле YouTube WS ожидалось одно %YoutubeWSActions%");
+        }
+        let profile = profile.replace("%YoutubeWSActions%", actions);
+        // service.bat runs winws2 from bin and names its Lua files from there.
+        let local = |text: &str| text.replace(r#"@"..\lua\"#, r#"@"%LUA%"#);
+        Ok(Self {
+            youtube_ws: Some(YoutubeWs {
+                mode: mode.to_owned(),
+                options: local(&options),
+                profile: local(&profile),
+            }),
+        })
+    }
+
+    /// The "YouTube WS" mode the strategies were compiled with, if any.
+    pub fn youtube_ws_mode(&self) -> Option<&str> {
+        self.youtube_ws.as_ref().map(|y| y.mode.as_str())
+    }
+
+    /// Replaces the `service.bat` variables in a `winws2` invocation.
+    fn expand(&self, invocation: &str) -> Result<String> {
+        if !YOUTUBE_WS_VARS.iter().any(|v| invocation.contains(v)) {
+            return Ok(invocation.to_owned());
+        }
+        let Some(ws) = &self.youtube_ws else {
+            bail!("Стратегии нужен service.bat с настройкой YouTube WS");
+        };
+        Ok(invocation
+            .replace(YOUTUBE_WS_VARS[0], &ws.options)
+            .replace(YOUTUBE_WS_VARS[1], &ws.profile))
+    }
+}
+
+/// `<name> ["<actions>" ["<extra>"]]` after `call :youtube_ws_mode`.
+fn youtube_ws_mode(rest: &str) -> Result<(String, String, String)> {
+    let (name, mut rest) = rest.split_once(' ').unwrap_or((rest, ""));
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        bail!("service.bat: некорректный режим YouTube WS «{name}»");
+    }
+    let mut values = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let quoted = rest
+            .strip_prefix('"')
+            .and_then(|r| r.split_once('"'))
+            .with_context(|| format!("service.bat: режим YouTube WS «{name}» не в кавычках"))?;
+        values.push(quoted.0.to_owned());
+        rest = quoted.1;
+    }
+    if values.len() > 2
+        || values
+            .iter()
+            .any(|v| v.contains(['%', '^', '&', '|', '<', '>']))
+    {
+        bail!("service.bat: неизвестный синтаксис режима YouTube WS «{name}»");
+    }
+    values.resize(2, String::new());
+    let extra = values.pop().unwrap_or_default();
+    let actions = values.pop().unwrap_or_default();
+    Ok((name.to_owned(), actions, extra))
 }
 
 /// Serialized `strategies.json`: two-space indent, UTF-8, trailing newline.
@@ -71,7 +236,14 @@ fn winws_invocation(text: &str) -> Result<String> {
     if text.contains("^^\n") || text.contains("^^\r\n") {
         bail!("Неоднозначный перенос строки после ^^");
     }
-    let joined = text.replace("^\r\n", " ").replace("^\n", " ");
+    // cmd drops CR when reading; `^` escapes the line feed, so the command
+    // goes on with the next line. If that line is empty, its own line feed is
+    // the escaped character and the command goes on after it (Flowseal 2.0
+    // separates groups of options this way). A line of spaces ends it.
+    let joined = text
+        .replace("\r\n", "\n")
+        .replace("^\n\n", " ")
+        .replace("^\n", " ");
     let mut found = None;
     for line in joined.split('\n') {
         let line = line.trim_start();
@@ -94,8 +266,12 @@ fn winws_invocation(text: &str) -> Result<String> {
 
 fn arguments_after_winws<'a>(line: &'a str, lower: &str) -> Option<&'a str> {
     let mut from = "start".len();
-    while let Some(offset) = lower[from..].find("winws.exe") {
-        let mut end = from + offset + "winws.exe".len();
+    while let Some((offset, exe)) = ["winws.exe", "winws2.exe"]
+        .iter()
+        .filter_map(|exe| Some((lower[from..].find(exe)?, *exe)))
+        .min()
+    {
+        let mut end = from + offset + exe.len();
         if line[end..].starts_with('"') {
             end += 1;
         }
@@ -192,9 +368,12 @@ fn convert(tokens: Vec<String>) -> Result<Vec<String>> {
 }
 
 fn convert_argument(arg: &str) -> Result<String> {
+    // `--lua-init=@%LUA%x.lua` becomes `--lua-init=@@lua/x.lua`: winws2's own
+    // `@` (a file, not Lua text) before our bundle-relative path.
     let converted = strip_game_filter(arg)
         .replace("%BIN%", "@bin/")
         .replace("%LISTS%", "@lists/")
+        .replace("%LUA%", "@lua/")
         .replace('\\', "/");
     if converted.contains('%') || !converted.starts_with("--") {
         bail!("Неизвестный синтаксис: {arg}");
@@ -325,6 +504,100 @@ mod tests {
         assert!(compile_batch("general.bat", b"start \"\" winws.exe --x=1 ^").is_err());
         assert!(compile_batch("general.cmd", &bat("start \"\" winws.exe --x=1")).is_err());
         assert!(compile_batch("../general.bat", &bat("start \"\" winws.exe --x=1")).is_err());
+    }
+
+    const SERVICE: &str = "@echo off\r\n\
+        :youtube_ws_status\r\n\
+        set \"YoutubeWSOptions=\"\r\n\
+        set \"YoutubeWSProfile=\"\r\n\
+        if not exist \"%YoutubeWSFile%\" set \"YoutubeWSRequestedMode=ws-b\"\r\n\
+        call :youtube_ws_mode disabled\r\n\
+        call :youtube_ws_mode ws-a \"--lua-desync=a\"\r\n\
+        call :youtube_ws_mode ws-b \"--lua-desync=b:pos=1\" \"--blob=gz:0x00\"\r\n\
+        if /i \"%YoutubeWSMode%\"==\"disabled\" exit /b 0\r\n\
+        set \"YoutubeWSOptions=--wf-tcp-empty=1 --lua-init=@\"..\\lua\\ws.lua\"\"\r\n\
+        if defined YoutubeWSExtra set \"YoutubeWSOptions=%YoutubeWSOptions% %YoutubeWSExtra%\"\r\n\
+        set \"YoutubeWSProfile=--name=WS --filter-tcp=443 %YoutubeWSActions% --new\"\r\n";
+
+    #[test]
+    fn winws2_lines_lua_and_youtube_ws_settings() {
+        let service = ServiceSettings::parse(SERVICE.as_bytes()).unwrap();
+        assert_eq!(service.youtube_ws_mode(), Some("ws-b"));
+        let s = compile_batch_with(
+            "general.bat",
+            &bat("start \"zapret: %~n0\" /min \"%BIN%winws2.exe\" --wf-tcp-out=443,%GameFilterTCP% %YoutubeWSOptions% ^\r\n\r\n--lua-init=@\"%LUA%lib.lua\" ^\r\n\r\n%YoutubeWSProfile% ^\r\n--name=\"Domain TLS\" --filter-tcp=443 --lua-desync=fake:blob=tls_google"),
+            &service,
+        )
+        .unwrap();
+        assert_eq!(
+            s.arguments,
+            [
+                "--wf-tcp-out=443",
+                "--wf-tcp-empty=1",
+                "--lua-init=@@lua/ws.lua",
+                "--blob=gz:0x00",
+                "--lua-init=@@lua/lib.lua",
+                "--name=WS",
+                "--filter-tcp=443",
+                "--lua-desync=b:pos=1",
+                "--new",
+                "--name=Domain TLS",
+                "--filter-tcp=443",
+                "--lua-desync=fake:blob=tls_google",
+            ]
+        );
+        assert_eq!(
+            crate::strategy::windows_engine(&s),
+            crate::strategy::WindowsEngine::Winws2
+        );
+    }
+
+    #[test]
+    fn youtube_ws_needs_a_known_service_bat() {
+        let line = bat("start \"\" \"%BIN%winws2.exe\" %YoutubeWSOptions% --x=1");
+        // Without service.bat the variables are unknown.
+        assert!(compile_batch("general.bat", &line).is_err());
+        // Disabled by default: both variables are empty.
+        let disabled = SERVICE.replace("RequestedMode=ws-b", "RequestedMode=disabled");
+        let service = ServiceSettings::parse(disabled.as_bytes()).unwrap();
+        assert_eq!(
+            compile_batch_with("general.bat", &line, &service)
+                .unwrap()
+                .arguments,
+            ["--x=1"]
+        );
+        for broken in [
+            SERVICE.replace("RequestedMode=ws-b", "RequestedMode=ws-x"),
+            SERVICE.replace("%YoutubeWSActions% ", ""),
+            SERVICE.replace(
+                "call :youtube_ws_mode ws-a \"--lua-desync=a\"",
+                "call :youtube_ws_mode ws-a --lua-desync=a",
+            ),
+            SERVICE.replace("if defined YoutubeWSExtra", "rem"),
+            format!("{SERVICE}set \"YoutubeWSProfile=--x --new\"\r\n"),
+        ] {
+            assert!(
+                ServiceSettings::parse(broken.as_bytes()).is_err(),
+                "{broken}"
+            );
+        }
+        // 1.x service.bat files have no such settings.
+        assert_eq!(
+            ServiceSettings::parse(b"@echo off\r\n").unwrap(),
+            ServiceSettings::default()
+        );
+    }
+
+    #[test]
+    fn only_one_empty_line_continues_a_command() {
+        // Two empty lines end the command; a line of spaces too.
+        for body in [
+            "start \"\" winws.exe --x=1 ^\r\n\r\n\r\n--y=2",
+            "start \"\" winws.exe --x=1 ^\r\n  \r\n--y=2",
+        ] {
+            let s = compile_batch("general.bat", &bat(body)).unwrap();
+            assert_eq!(s.arguments, ["--x=1"], "{body:?}");
+        }
     }
 
     #[test]

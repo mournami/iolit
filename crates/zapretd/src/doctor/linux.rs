@@ -20,7 +20,12 @@ fn queue_busy(text: &str) -> bool {
 }
 
 pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
-    let engine = root.join("bin/nfqws");
+    // nfqws2 (zapret2) for Flowseal 2.x runtimes, nfqws for 1.x.
+    let engine = ["bin/nfqws2", "bin/nfqws"]
+        .iter()
+        .map(|e| root.join(e))
+        .find(|e| e.is_file())
+        .unwrap_or_else(|| root.join("bin/nfqws2"));
     facts.engine_files = fs::metadata(&engine)
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         && root.join("strategies.json").is_file();
@@ -47,10 +52,10 @@ pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
                 continue;
             };
             let name = name.trim();
-            if !matches!(name, "nfqws" | "ciadpi" | "byedpi" | "spoofdpi") {
+            if !matches!(name, "nfqws" | "nfqws2" | "ciadpi" | "byedpi" | "spoofdpi") {
                 continue;
             }
-            let own_engine = name == "nfqws"
+            let own_engine = matches!(name, "nfqws" | "nfqws2")
                 && fs::metadata(process.join("exe")).is_ok_and(|m| {
                     ours.as_ref()
                         .is_some_and(|own| own.dev() == m.dev() && own.ino() == m.ino())

@@ -44,9 +44,9 @@ else
     echo 'engine_list_unreadable=true'
 fi
 echo '=== Running engine user-list arguments ==='
-for pid in $(pgrep -x nfqws || true); do
+for pid in $(pgrep -x nfqws || true) $(pgrep -x nfqws2 || true); do
     case "$(readlink "/proc/$pid/exe" 2>/dev/null || true)" in
-        /opt/iolit/runtime/linux/bin/nfqws)
+        /opt/iolit/runtime/linux/bin/nfqws|/opt/iolit/runtime/linux/bin/nfqws2)
             tr '\000' '\n' < "/proc/$pid/cmdline" | grep -F -- 'user-domains.txt' || true
             ;;
     esac

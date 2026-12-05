@@ -8,7 +8,14 @@ use zapret_core::{Strategy, compiler, strategy};
 struct Source {
     version: String,
     archive_sha256: String,
+    /// Flowseal 2.0: `service.bat`, read for the YouTube WS settings.
+    service: Option<BatchSource2>,
     sources: Vec<BatchSource>,
+}
+#[derive(Deserialize)]
+struct BatchSource2 {
+    file: String,
+    sha256: String,
 }
 #[derive(Deserialize)]
 struct BatchSource {
@@ -31,10 +38,11 @@ fn portable(path: &Path) -> String {
         .to_owned()
 }
 
+/// The pinned release: Flowseal 2.0 (zapret2, `winws2` with Lua).
 #[test]
-fn pinned_flowseal_catalog_and_final_winws_arguments_match() {
+fn pinned_flowseal_catalog_and_final_winws2_arguments_match() {
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let golden = project.join("contracts/golden/flowseal-1.10.4");
+    let golden = project.join("contracts/golden/flowseal-2.0.0");
     let source: Source =
         serde_json::from_slice(&fs::read(golden.join("source.json")).unwrap()).unwrap();
     let lock: serde_json::Value =
@@ -42,11 +50,44 @@ fn pinned_flowseal_catalog_and_final_winws_arguments_match() {
             .unwrap();
     assert_eq!(source.version, lock["flowseal"]["version"]);
     assert_eq!(source.archive_sha256, lock["flowseal"]["sha256"]);
+    check_release(
+        &golden,
+        "winws2-argv.json",
+        24,
+        strategy::WindowsEngine::Winws2,
+    );
+}
+
+/// Flowseal 1.10.4 (zapret, `winws`): the last bundle on the `bundle` channel,
+/// which copies before 0.5.0 keep running.
+#[test]
+fn flowseal_1_catalog_and_final_winws_arguments_still_match() {
+    let golden =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/golden/flowseal-1.10.4");
+    check_release(
+        &golden,
+        "winws-argv.json",
+        22,
+        strategy::WindowsEngine::Winws,
+    );
+}
+
+fn check_release(golden: &Path, argv_file: &str, count: usize, engine: strategy::WindowsEngine) {
+    let source: Source =
+        serde_json::from_slice(&fs::read(golden.join("source.json")).unwrap()).unwrap();
     let expected: Vec<Strategy> =
         serde_json::from_slice(&fs::read(golden.join("strategies.json")).unwrap()).unwrap();
     let argv: Vec<Arguments> =
-        serde_json::from_slice(&fs::read(golden.join("winws-argv.json")).unwrap()).unwrap();
-    assert_eq!(source.sources.len(), 22);
+        serde_json::from_slice(&fs::read(golden.join(argv_file)).unwrap()).unwrap();
+    let service = match &source.service {
+        Some(service) => {
+            let bytes = fs::read(golden.join(&service.file)).unwrap();
+            assert_eq!(digest(&bytes), service.sha256);
+            compiler::ServiceSettings::parse(&bytes).unwrap()
+        }
+        None => compiler::ServiceSettings::default(),
+    };
+    assert_eq!(source.sources.len(), count);
     assert_eq!(expected.len(), source.sources.len());
     assert_eq!(argv.len(), expected.len());
     let batches: Vec<_> = source
@@ -64,12 +105,19 @@ fn pinned_flowseal_catalog_and_final_winws_arguments_match() {
         assert_eq!(digest(bytes), input.sha256);
     }
     // The Rust compiler must reproduce the pinned catalog byte for byte.
-    let compiled = compiler::compile_catalog(
+    let compiled = compiler::compile_catalog_with(
         batches
             .iter()
             .map(|(name, bytes)| (*name, bytes.as_slice())),
+        &service,
     )
     .unwrap();
+    assert!(
+        compiled
+            .iter()
+            .all(|s| strategy::windows_engine(s) == engine),
+        "every strategy is for {engine:?}"
+    );
     assert_eq!(
         compiler::catalog_json(&compiled).unwrap(),
         fs::read_to_string(golden.join("strategies.json")).unwrap()
@@ -87,7 +135,7 @@ fn pinned_flowseal_catalog_and_final_winws_arguments_match() {
     // Resolve only paths referenced by the fixed JSON. No engine payload is executed.
     for s in &expected {
         for arg in &s.arguments {
-            if let Some((_, relative)) = arg.split_once("=@") {
+            if let Some((_, _, relative)) = strategy::bundle_file(arg) {
                 let path = bundle.join(relative);
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
                 fs::write(path, []).unwrap();

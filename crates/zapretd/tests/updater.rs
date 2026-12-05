@@ -112,6 +112,11 @@ impl Probes for ScriptedProbes {
 }
 
 fn catalog(ids: &[&str]) -> Vec<u8> {
+    catalog_with(ids, "--test")
+}
+
+/// `--lua-desync=...` makes a winws2 (Flowseal 2.x) catalog.
+fn catalog_with(ids: &[&str], argument: &str) -> Vec<u8> {
     serde_json::to_vec(
         &ids.iter()
             .map(|id| Strategy {
@@ -119,7 +124,7 @@ fn catalog(ids: &[&str]) -> Vec<u8> {
                 name: (*id).into(),
                 description: String::new(),
                 supported: true,
-                arguments: vec!["--test".into()],
+                arguments: vec![argument.into()],
             })
             .collect::<Vec<_>>(),
     )
@@ -288,6 +293,40 @@ async fn update_switches_bundle_and_restarts_engine() {
     let (start_root, _, warning) = f.store().startup(Some(&key));
     assert_eq!(start_root, root);
     assert!(warning.is_none());
+}
+
+#[tokio::test]
+async fn bundles_for_the_other_engine_are_not_used() {
+    let f = Fixture::new().await;
+    let key = SigningKey::from_bytes(&TEST_ONLY_SEED)
+        .verifying_key()
+        .to_bytes();
+    // A winws bundle on a winws installation, as on 0.4.x.
+    f.publish("2026.11.12.1000", &good("2026.11.12.1000"));
+    f.probes(&[1, 1]);
+    assert!(matches!(f.updater.check().await, Ok(Outcome::Updated(_))));
+
+    // A winws2 bundle cannot run on this installation: rejected, nothing changes.
+    let mut zapret2 = good("2026.12.05.1000");
+    zapret2[0].1 = catalog_with(&["general"], "--lua-desync=fake");
+    f.publish("2026.12.05.1000", &zapret2);
+    assert!(f.updater.check().await.is_err());
+    let state = f.store().state();
+    assert_eq!(state.current.as_deref(), Some("2026.11.12.1000"));
+    assert!(state.rejected.iter().any(|v| v == "2026.12.05.1000"));
+
+    // The app is updated to one that ships winws2: the downloaded winws
+    // bundle is left out and removed, the installer's bundle starts.
+    std::fs::write(
+        f.installed().join("strategies.json"),
+        catalog_with(&["general"], "--lua-desync=fake"),
+    )
+    .unwrap();
+    let (root, _, warning) = f.store().startup(Some(&key));
+    assert_eq!(root, f.installed());
+    assert!(warning.is_none());
+    assert_eq!(f.store().state().current, None);
+    assert!(f.bundle_dirs().is_empty());
 }
 
 #[tokio::test]

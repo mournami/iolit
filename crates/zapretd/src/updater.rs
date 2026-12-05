@@ -20,16 +20,18 @@ use tokio::sync::{Mutex, Notify};
 use zapret_core::{
     BundleStatus, ProbeResult,
     bundle::{self, Manifest, SignedManifest},
+    strategy,
 };
 
-/// Rolling pre-release `bundle`; `releases/latest` belongs to app versions.
+/// Rolling pre-release `bundle2`; `releases/latest` belongs to app versions.
 /// Where bundles come from, tried in order: the GitHub release, then the
-/// same signed files on the `mirror-bundle` branch through two other hosts,
-/// for networks where github.com does not answer.
+/// same signed files on the `mirror-bundle2` branch through two other hosts,
+/// for networks where github.com does not answer. `bundle2` carries Flowseal
+/// 2.x (winws2); `bundle` keeps Flowseal 1.x for 0.4.x copies.
 pub const DEFAULT_SOURCES: [&str; 3] = [
-    "https://github.com/mournami/iolit/releases/download/bundle/",
-    "https://raw.githubusercontent.com/mournami/iolit/mirror-bundle/",
-    "https://cdn.jsdelivr.net/gh/mournami/iolit@mirror-bundle/",
+    "https://github.com/mournami/iolit/releases/download/bundle2/",
+    "https://raw.githubusercontent.com/mournami/iolit/mirror-bundle2/",
+    "https://cdn.jsdelivr.net/gh/mournami/iolit@mirror-bundle2/",
 ];
 pub const MANIFEST_NAME: &str = "manifest.json";
 const STATE_FILE: &str = "state.json";
@@ -153,8 +155,25 @@ impl Store {
         bundle::verify_tree(&manifest, &self.bundle_dir(version))?;
         Ok(manifest)
     }
+    /// Whether a bundle runs the same engine as the installer's one. A bundle
+    /// downloaded by an older app line (Flowseal 1.x, winws) is not used after
+    /// an update to an app that ships Flowseal 2.x (winws2), or the other way round.
+    fn same_engine(&self, root: &Path) -> bool {
+        let engine = |root: &Path| {
+            strategy::load_catalog(root)
+                .ok()?
+                .iter()
+                .find(|s| s.id != zapret_core::composite::ID)
+                .map(strategy::windows_engine)
+        };
+        match (engine(root), engine(&self.installed)) {
+            (Some(bundle), Some(installed)) => bundle == installed,
+            _ => true,
+        }
+    }
     /// Root to start the service with: the current downloaded bundle if it still
-    /// verifies, otherwise the installer's bundle (and `current` is cleared).
+    /// verifies and runs the installer's engine, otherwise the installer's
+    /// bundle (and `current` is cleared).
     pub fn startup(&self, key: Option<&[u8; 32]>) -> (PathBuf, BundleStatus, Option<String>) {
         let mut state = self.state();
         let Some(version) = state.current.clone() else {
@@ -165,6 +184,15 @@ impl Store {
             None => Err(anyhow::anyhow!("в этой сборке нет ключа проверки")),
         };
         match verified {
+            Ok(_) if !self.same_engine(&self.root_of(&version)) => {
+                // Not an error: the app was updated past this bundle.
+                state.current = None;
+                state.previous = None;
+                state.flowseal = None;
+                let _ = self.save(&state);
+                self.prune(&[]);
+                (self.installed.clone(), state.status(key.is_some()), None)
+            }
             Ok(_) => (self.root_of(&version), state.status(key.is_some()), None),
             Err(e) => {
                 let warning = format!(
@@ -377,6 +405,11 @@ impl<E: Engine, F: Fetch, P: Probes> Updater<E, F, P> {
             }
             fs::rename(&staging, &dest)?;
             fs::write(self.store.envelope_path(&version), &envelope)?;
+        }
+
+        if !self.store.same_engine(&self.store.root_of(&version)) {
+            self.reject(&version)?;
+            bail!("Набор стратегий {version} рассчитан на другой движок");
         }
 
         let Ok(_gate) = self.operations.gate.clone().try_lock_owned() else {
