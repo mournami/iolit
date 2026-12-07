@@ -128,36 +128,46 @@ impl Engine for Winws {
             .truncate(true)
             .open(data.join("engine.log"))?;
         let log = Arc::new(std::sync::Mutex::new(log));
-        let job = Job::new()?;
-        // Flowseal 2.0 strategies run on zapret2's winws2.
         let exe = engine.file();
-        let mut child = Command::new(root.join("bin").join(exe))
-            .args(&args)
-            .current_dir(root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .with_context(|| {
-                format!("Не удалось запустить {exe}. Проверьте драйвер WinDivert и антивирус.")
-            })?;
-        if let Some(stdout) = child.stdout.take() {
-            capture_output(stdout, log.clone());
-        }
-        if let Some(stderr) = child.stderr.take() {
-            capture_output(stderr, log);
-        }
-        if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) } == 0 {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(std::io::Error::last_os_error().into());
-        }
-        tokio::time::sleep(Duration::from_millis(800)).await;
-        if let Some(exit) = child.try_wait()? {
-            let details = log_tail(&data.join("engine.log")).join("\n");
-            bail!("{exe} завершился при запуске: {exit}.\n{details}");
-        }
+        let mut attempt = 0;
+        let (child, job) = loop {
+            attempt += 1;
+            let job = Job::new()?;
+            // Flowseal 2.0 strategies run on zapret2's winws2.
+            let mut child = Command::new(root.join("bin").join(exe))
+                .args(&args)
+                .current_dir(root)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .with_context(|| {
+                    format!("Не удалось запустить {exe}. Проверьте драйвер WinDivert и антивирус.")
+                })?;
+            if let Some(stdout) = child.stdout.take() {
+                capture_output(stdout, log.clone());
+            }
+            if let Some(stderr) = child.stderr.take() {
+                capture_output(stderr, log.clone());
+            }
+            if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) } == 0 {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::last_os_error().into());
+            }
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            if let Some(exit) = child.try_wait()? {
+                let details = log_tail(&data.join("engine.log")).join("\n");
+                if retry_dll_init(exe, exit.code(), &details, attempt) {
+                    drop(job);
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+                bail!("{exe} завершился при запуске (попытка {attempt}): {exit}.\n{details}");
+            }
+            break (child, job);
+        };
         self.child = Some(child);
         self.job = Some(job);
         self.started = Some(Instant::now());
@@ -174,5 +184,30 @@ impl Engine for Winws {
 impl Drop for Winws {
     fn drop(&mut self) {
         let _ = self.cleanup();
+    }
+}
+
+// Retry only a silent loader failure, never an engine/configuration error.
+fn retry_dll_init(exe: &str, code: Option<i32>, output: &str, attempt: usize) -> bool {
+    exe == "winws2.exe"
+        && code.map(|c| c as u32) == Some(0xC000_0142)
+        && output.trim().is_empty()
+        && attempt < 3
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::retry_dll_init;
+
+    #[test]
+    fn retry_is_limited_to_silent_winws2_loader_failures() {
+        let code = Some(0xC000_0142u32 as i32);
+        assert!(retry_dll_init("winws2.exe", code, "", 1));
+        assert!(retry_dll_init("winws2.exe", code, "", 2));
+        assert!(!retry_dll_init("winws2.exe", code, "", 3));
+        assert!(!retry_dll_init("winws.exe", code, "", 1));
+        assert!(!retry_dll_init("winws2.exe", Some(1), "", 1));
+        assert!(!retry_dll_init("winws2.exe", None, "", 1));
+        assert!(!retry_dll_init("winws2.exe", code, "engine error", 1));
     }
 }
