@@ -55,6 +55,33 @@ libraries; it does not install the privileged service or nfqws2. Builds use
 Ubuntu 24.04 in CI; compatibility with older glibc versions is not verified.
 If FUSE is unavailable, launch with `--appimage-extract-and-run`.
 
+Since 0.5.3, releases also include `Iolit-<version>-linux-x86_64.deb` and
+`Iolit-<version>-linux-x86_64.rpm`, which install into `/usr/lib/iolit` and
+register a systemd unit:
+
+```sh
+sudo apt install ./Iolit-*-linux-x86_64.deb    # or: sudo dnf install ./Iolit-*-linux-x86_64.rpm
+sudo usermod -aG iolit "$USER"
+sudo systemctl enable --now iolit
+```
+
+Log in again, then run `iolit-gui`. The package does not start the service by
+itself; removing it stops the service and keeps your settings in
+`/var/lib/iolit`. If you used the archive before, first remove it with
+`sudo /opt/iolit/install.sh --uninstall` (without `--purge`, so the settings
+stay). The DEB is installed and removed in CI on Ubuntu 24.04; the RPM has not
+been tried on Fedora yet.
+
+## Routers (OpenWrt, in development)
+
+We are bringing Iolit to OpenWrt routers, so that every device at home goes
+through the bypass without installing anything. The router build (aarch64 and
+armv7) runs the same service, and you control it from a browser on any device
+in your home network: the same window as on the computer. The page is only
+reachable from the home network and only with the key that `iolitctl web`
+prints on the router. It works in a test router (virtual machine) but has not
+been tried on real hardware yet, so it is not in the releases.
+
 ## Quick start (Windows)
 
 1. Download **`Iolit-Setup.exe`** from the
@@ -104,6 +131,9 @@ is only given to projects that are visibly in use.
 - **A report for us.** If something breaks, press «Сохранить отчёт» (save
   report) and send us the file. It has what we need to find the cause, with
   IP addresses and your own sites masked.
+- **Error codes.** Every known problem shows a short code such as `WD-BUSY`
+  or `DNS-BLOCKED`. Send us the code; [docs/ERRORS.md](docs/ERRORS.md)
+  explains each one and what to do.
 
 ## How it works
 
