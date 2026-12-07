@@ -114,6 +114,11 @@ jobs:
           (cd work/linux-release && sha256sum -c "$linux_appimage.sha256")
           test -s "work/linux-release/$linux_appimage"
           cp "work/linux-release/$linux_appimage" "work/public/$linux_appimage"
+          for type in deb rpm; do
+            asset="Iolit-$version-linux-x86_64.$type"
+            (cd work/linux-release && sha256sum -c "$asset.sha256")
+            cp "work/linux-release/$asset" "work/public/$asset"
+          done
       - name: Sign and publish
         shell: bash
         env:
@@ -157,7 +162,7 @@ jobs:
           linux_appimage="Iolit-$version-linux-x86_64.AppImage"
           test -f "work/public/$linux_archive"
           test -f "work/public/$linux_appimage"
-          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" "$linux_appimage" > SHA256SUMS)
+          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" "$linux_appimage" "Iolit-$version-linux-x86_64.deb" "Iolit-$version-linux-x86_64.rpm" > SHA256SUMS)
           sha=$(sha256sum work/public/Iolit-Setup.exe | cut -d' ' -f1)
           {
             if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
@@ -176,11 +181,11 @@ jobs:
             echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео. Linux-обновления устанавливаются из нового архива."
             echo
             echo "SHA-256: \`$sha\`"
-            echo "Контрольные суммы всех трёх файлов: SHA256SUMS."
+            echo "Контрольные суммы всех файлов: SHA256SUMS."
           } > work/public/notes.md
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --latest --target "$GITHUB_SHA" \
             --title "Iolit $version" --notes-file work/public/notes.md \
-            work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" work/public/SHA256SUMS
+            work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" "work/public/Iolit-$version-linux-x86_64.deb" "work/public/Iolit-$version-linux-x86_64.rpm" work/public/SHA256SUMS
           echo "Published $installer and release v$version"
           # The same pair for clients that cannot reach github.com.
           sh scripts/push_mirror.sh mirror-app work/app/app-manifest.json "work/app/$installer"

@@ -177,6 +177,13 @@ jobs:
           sh scripts/build_linux_appimage.sh --bundle-only
           version=$(node -p 'require("./package.json").version')
           sh scripts/check_linux_appimage.sh "outputs/Iolit-$version-linux-x86_64.AppImage" "$version"
+      - name: Build native DEB and RPM packages
+        run: |
+          sudo apt-get install -y ruby-dev rpm
+          sudo gem install fpm --no-document
+          sh scripts/package_linux_native.sh
+          dpkg-deb --info outputs/*.deb
+          rpm -qip outputs/*.rpm
       - name: Run the service, query it over the socket, stop it
         run: |
           set -eu
@@ -205,6 +212,14 @@ jobs:
           sudo groupdel iolit
           tar -xzf outputs/iolit-linux-x86_64-development.tar.gz -C outputs
           sudo sh scripts/check_linux_systemd_install.sh outputs/iolit
+      - name: Install and remove the native DEB
+        run: |
+          sudo apt-get install -y ./outputs/*.deb
+          sudo systemctl start iolit
+          sudo /usr/bin/iolitctl status --json | jq -e '.ok and .data.service.platform == "linux"'
+          sudo apt-get remove -y iolit
+          test ! -e /usr/lib/iolit/bin/zapretd
+          test -d /var/lib/iolit
       - uses: actions/upload-artifact@v6
         with:
           name: Iolit-Linux-x86_64-DEVELOPMENT
@@ -212,6 +227,10 @@ jobs:
             outputs/iolit-linux-x86_64-development.tar.gz
             outputs/Iolit-*-linux-x86_64.AppImage
             outputs/Iolit-*-linux-x86_64.AppImage.sha256
+            outputs/Iolit-*-linux-x86_64.deb
+            outputs/Iolit-*-linux-x86_64.deb.sha256
+            outputs/Iolit-*-linux-x86_64.rpm
+            outputs/Iolit-*-linux-x86_64.rpm.sha256
           if-no-files-found: error
   macos:
     name: Optional frozen macOS package
