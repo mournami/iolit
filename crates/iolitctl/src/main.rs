@@ -15,6 +15,7 @@ const USAGE: &str = "iolitctl [--json] <команда>
   domains add <домен>     Добавить домен
   domains remove <домен>  Удалить домен
   report <файл>          Сохранить диагностический отчёт
+  web                    Ссылка на веб-интерфейс роутера (нужен root)
   --help | --version";
 
 struct Options {
@@ -184,6 +185,38 @@ fn human(command: &DaemonCommand, data: Value) -> Result<()> {
     Ok(())
 }
 
+/// Links to the router's web interface, one per home network address. The
+/// token goes in the fragment, which the browser never sends to the server.
+fn web_links() -> Result<Vec<String>> {
+    let token_file = std::path::Path::new(zapret_core::LINUX_DATA).join(zapret_core::WEB_TOKEN);
+    let token = std::fs::read_to_string(&token_file)
+        .context("Веб-интерфейс не запущен или нет прав: запустите от root на роутере")?;
+    let output = std::process::Command::new("ip")
+        .args(["-4", "-o", "addr", "show"])
+        .output()
+        .context("Не удалось узнать адреса роутера")?;
+    let links = home_addresses(&String::from_utf8_lossy(&output.stdout))
+        .into_iter()
+        .map(|ip| format!("http://{ip}:{}/#{}", zapret_core::WEB_PORT, token.trim()))
+        .collect::<Vec<_>>();
+    if links.is_empty() {
+        bail!("У роутера нет адреса в домашней сети");
+    }
+    Ok(links)
+}
+
+/// Private IPv4 addresses from `ip -4 -o addr show`, without loopback.
+fn home_addresses(text: &str) -> Vec<std::net::Ipv4Addr> {
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            words.find(|w| *w == "inet")?;
+            words.next()?.split('/').next()?.parse().ok()
+        })
+        .filter(|ip: &std::net::Ipv4Addr| ip.is_private() && !ip.is_loopback())
+        .collect()
+}
+
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -194,6 +227,22 @@ async fn main() -> std::process::ExitCode {
     if args == ["--version"] {
         println!("iolitctl {}", zapret_core::VERSION);
         return std::process::ExitCode::SUCCESS;
+    }
+    if args == ["web"] {
+        return match web_links() {
+            Ok(links) => {
+                println!("Откройте в браузере на устройстве из домашней сети:");
+                for link in links {
+                    println!("  {link}");
+                }
+                println!("Ссылка содержит ключ доступа: не пересылайте её.");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error:#}");
+                std::process::ExitCode::FAILURE
+            }
+        };
     }
     let json_mode = args.iter().any(|s| s == "--json");
     let result = async {
@@ -217,5 +266,19 @@ async fn main() -> std::process::ExitCode {
             }
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_links_use_home_addresses_only() {
+        let text = "1: lo    inet 127.0.0.1/8 scope host lo\n4: br-lan    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan\n5: wan    inet 100.70.3.4/10 scope global wan\n6: wan6    inet 85.1.2.3/24 scope global wan6\n";
+        assert_eq!(
+            home_addresses(text),
+            vec!["192.168.1.1".parse::<std::net::Ipv4Addr>().unwrap()]
+        );
     }
 }
