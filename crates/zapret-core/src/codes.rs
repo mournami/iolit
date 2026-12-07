@@ -171,12 +171,26 @@ mod tests {
 
     #[test]
     fn every_code_is_explained_in_the_docs() {
-        let docs = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/ERRORS.md"));
-        for code in ALL {
-            assert!(
-                docs.contains(&format!("| `{code}` |")),
-                "docs/ERRORS.md has no row for {code}"
-            );
+        let docs = [
+            (
+                "ERRORS.md",
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/ERRORS.md")),
+            ),
+            (
+                "ERRORS.ru.md",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../docs/ERRORS.ru.md"
+                )),
+            ),
+        ];
+        for (name, text) in docs {
+            for code in ALL {
+                assert!(
+                    text.contains(&format!("| `{code}` |")),
+                    "docs/{name} has no row for {code}"
+                );
+            }
         }
     }
 

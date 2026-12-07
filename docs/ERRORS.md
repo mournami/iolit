@@ -1,14 +1,17 @@
 # Error codes
 
+English · [Русский](ERRORS.ru.md)
+
 When Iolit meets a known failure, it shows a short code next to the message,
 for example `WD-BUSY`. The code is the same in every language and version, so
 it is the quickest way to tell us what happened: send the code, not a
-screenshot. Codes appear in the app's error messages, in «Проверка системы»
-(Doctor), in `iolitctl doctor` and in saved reports.
+screenshot. Codes appear in the app's error messages, in Doctor («Подробности»
+→ «Система» on the main page), in `iolitctl doctor` and in saved reports.
 
 A code never changes its meaning once released. New codes are added at the
 end of this list. The source of truth is `ErrorCode` in
-`crates/zapret-core/src/api.rs`; this file must list every value it has.
+`crates/zapret-core/src/api.rs`; this file and [ERRORS.ru.md](ERRORS.ru.md) must
+list every value it has.
 
 | Code | Where you see it | What it means | What to do |
 | --- | --- | --- | --- |
@@ -23,7 +26,7 @@ end of this list. The source of truth is `ErrorCode` in
 | `NFT-TABLE` | Doctor on Linux, «Таблица inet iolit» | The bypass table is missing while the bypass is on, or left over while it is off | Turn the bypass off and on. A left-over table usually means another installation of the bypass. |
 | `QUEUE-MISSING` | Doctor on Linux, «Очередь ядра» / «Очередь 200» | The kernel packet queue (nfnetlink_queue) is unavailable | Run `sudo modprobe nfnetlink_queue`; on OpenWrt install `kmod-nft-queue`. |
 | `QUEUE-BUSY` | Doctor on Linux, «Очередь 200» | Queue 200 is taken by another nfqws, or nobody serves it while the engine runs | Stop the other nfqws, then turn the bypass off and on. |
-| `STRATEGY-NONE` | After «Подобрать стратегию» | No strategy passed all checks; the previous setting is restored | Run Doctor («Проверка системы»): if it shows `DNS-BLOCKED`, fix DNS first. Otherwise send the report: the provider may need a new strategy. |
+| `STRATEGY-NONE` | After «Подобрать стратегию» | No strategy passed all checks; the previous setting is restored | Run Doctor: if it shows `DNS-BLOCKED`, fix DNS first. Otherwise send the report: the provider may need a new strategy. |
 | `TG-PORT` | Telegram proxy, «Порт 1443 занят» | Port 1443 is taken, most likely by the original TG WS Proxy | Close the other proxy; the same proxy is built into Iolit. |
 | `WEB-TOKEN` | Router page, «Нет доступа» | The browser has no valid key for the router page | On the router run `iolitctl web` and open the link it prints on this device. |
 
@@ -51,4 +54,4 @@ Some problems are not errors the app can detect, so they have no code:
   and shows it with `CodeTag`.
 - Adding a code: add the variant to `ErrorCode` (with its `serde(rename)`),
   to `ErrorCode::as_str` and to the test list in `codes.rs`, regenerate the
-  contracts, and add a row here.
+  contracts, and add a row here and in ERRORS.ru.md.
