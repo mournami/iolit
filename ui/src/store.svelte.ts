@@ -1,5 +1,5 @@
 import { save } from '@tauri-apps/plugin-dialog';
-import { api, native, type Command } from './api';
+import { api, native, web, type Command } from './api';
 import type { BundleStatus, DoctorCheck, DoctorResult, Snapshot } from './types';
 
 export type Page = 'overview' | 'settings';
@@ -243,6 +243,19 @@ class AppState {
 
   exportReport = async () => {
     try {
+      if (web) {
+        // A browser has no save dialog for paths; the service's report is an
+        // allowlist without addresses or domains, so it downloads as is.
+        const report = await api<unknown>('report');
+        const text = `Iolit, роутер\n\n${JSON.stringify(report, null, 2)}\n`;
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+        link.download = 'iolit-report.txt';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+        this.notice = 'Отчёт скачан. В нём нет IP-адресов и ваших доменов, его можно пересылать.';
+        return;
+      }
       const path = await save({
         defaultPath: 'iolit-report.txt',
         filters: [{ name: 'Текстовый отчёт', extensions: ['txt'] }],

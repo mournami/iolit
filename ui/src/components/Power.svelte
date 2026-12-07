@@ -1,7 +1,7 @@
 <script lang="ts">
   // The bypass state and its switch: a tall card beside the services, in the
   // brand colour while the bypass is on.
-  import { native } from '../api';
+  import { native, web } from '../api';
   import Icon from '../Icon.svelte';
   import { app, formatUptime } from '../store.svelte';
 
@@ -26,6 +26,13 @@
       case 'loading':
         return { title: '', sub: 'Подключаемся к службе…', foot: '' };
       case 'missing':
+        // In the browser the service served this page: it is there, the key is not.
+        if (web)
+          return {
+            title: 'Нет доступа',
+            sub: 'Нужна ссылка с ключом',
+            foot: 'На роутере выполните iolitctl web и откройте ссылку на этом устройстве.',
+          };
         return {
           title: 'Служба не найдена',
           sub: 'Без неё пакеты не изменяются',
@@ -35,7 +42,9 @@
         return {
           title: 'Обход включён',
           sub: service ? `Работает ${formatUptime(service.uptime_secs)}` : '',
-          foot: 'Пакеты меняются только на этом компьютере. Трафик не уходит на наши серверы, телеметрии нет.',
+          foot: web
+            ? 'Пакеты меняются на роутере для всей домашней сети. Трафик не уходит на наши серверы, телеметрии нет.'
+            : 'Пакеты меняются только на этом компьютере. Трафик не уходит на наши серверы, телеметрии нет.',
         };
       default:
         return service?.strategy
@@ -68,7 +77,7 @@
       <span class="knob"></span>
     </button>
   {:else if mode !== 'loading'}
-    <span class="badge"><Icon name={mode === 'missing' ? 'download' : 'power'} size={22} /></span>
+    <span class="badge"><Icon name={mode === 'missing' && !web ? 'download' : 'power'} size={22} /></span>
   {/if}
   <div class="text">
     {#if mode === 'loading'}
@@ -83,9 +92,11 @@
 
   {#if mode === 'missing'}
     <div class="actions">
-      <button class="btn light" disabled={app.busy} onclick={app.installService}>
-        <Icon name="download" size={16} />{app.pending === 'install' ? 'Открываем установщик…' : 'Установить службу'}
-      </button>
+      {#if !web}
+        <button class="btn light" disabled={app.busy} onclick={app.installService}>
+          <Icon name="download" size={16} />{app.pending === 'install' ? 'Открываем установщик…' : 'Установить службу'}
+        </button>
+      {/if}
       <button class="btn quiet" disabled={app.busy} onclick={app.refresh}>Проверить снова</button>
     </div>
   {:else if mode === 'off' && !service?.strategy}

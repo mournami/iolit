@@ -3,6 +3,7 @@
   // proxy, secure DNS and their own sites. Settings keeps the full versions.
   import { onMount } from 'svelte';
   import Icon from '../Icon.svelte';
+  import { web } from '../api';
   import { app, plural } from '../store.svelte';
 
   const TELEGRAM =
@@ -12,7 +13,9 @@
   const dns = $derived(app.service?.secure_dns);
 
   const tgLine = $derived(
-    !tg?.enabled
+    web
+      ? 'Только в приложении на компьютере'
+      : !tg?.enabled
       ? 'Выключен'
       : tg.error
         ? tg.error
@@ -24,7 +27,11 @@
   );
   const dnsLine = $derived(
     !dns?.supported
-      ? app.service?.platform === 'linux' ? 'Настраивается в подключении или systemd-resolved' : 'Для всей системы есть только в Windows 11'
+      ? web
+        ? 'Настраивается в самом OpenWrt'
+        : app.service?.platform === 'linux'
+          ? 'Настраивается в подключении или systemd-resolved'
+          : 'Для всей системы есть только в Windows 11'
       : dns.enabled
         ? `${dns.provider ?? 'Публичный DNS'} через HTTPS`
         : 'Адреса сайтов отдаёт провайдер',
@@ -50,7 +57,7 @@
       <h3 class="tile-t">Прокси для Telegram</h3>
       <p class="tile-d" class:bad-text={!!tg?.error}>{tgLine}</p>
       <div class="tile-a">
-        <button class="btn sm" disabled={!app.installed || app.busy} onclick={() => app.setTelegram(!tg?.enabled)}>
+        <button class="btn sm" disabled={web || !app.installed || app.busy} onclick={() => app.setTelegram(!tg?.enabled)}>
           {app.pending === 'telegram' ? 'Подождите…' : tg?.enabled ? 'Выключить' : 'Включить'}
         </button>
         {#if tg?.enabled && tg.link}

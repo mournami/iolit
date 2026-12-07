@@ -2,6 +2,7 @@
   import { scrollbars } from '../scrollbars';
   import { onMount, tick } from 'svelte';
   import Icon from '../Icon.svelte';
+  import { web } from '../api';
   import { app, bundleLine, plural } from '../store.svelte';
   import { theme, type ThemeChoice } from '../theme.svelte';
   import { appearance, DEFAULT_ACCENT, DEFAULT_BG } from '../appearance.svelte';
@@ -160,7 +161,7 @@
       {/if}
       <div class="row">
         <div>
-          <h2 class="row-k">После перезапуска компьютера</h2>
+          <h2 class="row-k">После перезапуска {web ? 'роутера' : 'компьютера'}</h2>
           <p class="row-d">Служба вернёт последнее состояние. Если вы выключили обход, он останется выключенным.</p>
         </div>
         <span class="value">Как было</span>
@@ -170,7 +171,11 @@
           <h2 class="row-k">Защищённый DNS</h2>
           <p class="row-d">
             {#if !dns?.supported}
-              {app.service?.platform === 'linux' ? 'Настройте DNS в подключении или systemd-resolved.' : 'Для всей системы есть только в Windows 11. Включите безопасный DNS в браузере.'}
+              {web
+                ? 'Настройте DNS в самом OpenWrt.'
+                : app.service?.platform === 'linux'
+                  ? 'Настройте DNS в подключении или systemd-resolved.'
+                  : 'Для всей системы есть только в Windows 11. Включите безопасный DNS в браузере.'}
             {:else if dns.enabled}
               Адреса сайтов приходят через HTTPS от {dns.provider ?? 'публичного DNS'}. Выключение вернёт прежние настройки.
             {:else}
@@ -205,7 +210,9 @@
         <div>
           <h2 class="row-k" id="tg-title">Telegram</h2>
           <p class="row-d">
-            {#if tg?.running}
+            {#if web}
+              Прокси для Telegram есть только в приложении на компьютере.
+            {:else if tg?.running}
               Прокси работает на этом компьютере, порт 1443. Перед выключением отключите его в Telegram:
               «Настройки» → «Продвинутые настройки» → «Тип соединения».
             {:else}
@@ -217,7 +224,7 @@
         </div>
         <button
           class="btn sm"
-          disabled={!app.installed || app.pending !== null}
+          disabled={web || !app.installed || app.pending !== null}
           onclick={() => app.setTelegram(!tg?.enabled)}
         >
           {app.pending === 'telegram' ? 'Подождите…' : tg?.enabled ? 'Выключить' : 'Включить'}
@@ -410,7 +417,7 @@
       <div class="panel-h">
         <div>
           <h2 class="h2" id="log-title">Журнал службы</h2>
-          <p class="sub">Последние 80 строк, только на этом компьютере. Может содержать сетевые адреса.</p>
+          <p class="sub">Последние 80 строк, только на {web ? 'роутере' : 'этом компьютере'}. Может содержать сетевые адреса.</p>
         </div>
       </div>
       <div class="log-scroll scroll-host" use:scrollbars={{ horizontal: true }}>
