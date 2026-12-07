@@ -213,6 +213,41 @@ jobs:
             outputs/Iolit-*-linux-x86_64.AppImage
             outputs/Iolit-*-linux-x86_64.AppImage.sha256
           if-no-files-found: error
+  openwrt:
+    # Router archives: static aarch64/armv7 service and CLI, upstream nfqws2.
+    name: OpenWrt router archives
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-openwrt-rust-${{ hashFiles('Cargo.lock') }}
+      - run: pip install --user cargo-zigbuild
+      - run: sh -n packaging/openwrt/install.sh && sh -n packaging/openwrt/iolit.init
+      - name: Build both archives and check their binaries
+        run: |
+          set -eu
+          for arch in aarch64 armv7; do
+            sh scripts/build_openwrt.sh "$arch"
+            rm -rf "outputs/$arch" && mkdir "outputs/$arch"
+            tar -xzf "outputs/iolit-openwrt-$arch-development.tar.gz" -C "outputs/$arch"
+            (cd "outputs/$arch/iolit" && sha256sum -c --quiet SHA256SUMS)
+            file "outputs/$arch/iolit/bin/zapretd" "outputs/$arch/iolit/bin/iolitctl" "outputs/$arch/iolit/runtime/linux/bin/nfqws2"
+          done
+          file outputs/aarch64/iolit/bin/zapretd | grep -q 'ARM aarch64.*statically linked'
+          file outputs/armv7/iolit/bin/zapretd | grep -q 'ARM, EABI5.*statically linked'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Iolit-OpenWrt-DEVELOPMENT
+          path: outputs/iolit-openwrt-*-development.tar.gz
+          if-no-files-found: error
   macos:
     name: Optional frozen macOS package
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos }}
