@@ -51,7 +51,7 @@ of the page). It helps people find the project, and free code signing, which
 would remove the Windows warning, is only given to projects that are visibly in
 use.
 
-## Linux x86_64 (experimental)
+## Install on Linux x86_64 (experimental)
 
 Iolit on Linux has been tried on Arch/EndeavourOS and on Ubuntu 24.04 in CI;
 other distributions are not verified. It needs nftables with NFQUEUE, and the
@@ -59,7 +59,9 @@ window also needs GTK3, WebKitGTK 4.1 and AppIndicator. All files are in the
 [latest release](https://github.com/mournami/iolit/releases/latest). There are
 three ways to install.
 
-**DEB or RPM package** (since 0.5.3):
+**DEB or RPM package** (since 0.5.3). If you used the archive before, remove it
+first with `sudo /opt/iolit/install.sh --uninstall`; without `--purge` your
+settings stay.
 
 ```sh
 sudo apt install ./Iolit-*-linux-x86_64.deb    # or: sudo dnf install ./Iolit-*-linux-x86_64.rpm
@@ -71,8 +73,6 @@ Log in again to join the `iolit` group, then run `iolit-gui`. The package
 installs into `/usr/lib/iolit` and does not start the service by itself.
 Removing it stops the service and keeps your settings in `/var/lib/iolit`. The
 DEB is tested in CI on Ubuntu 24.04; the RPM has not been tried on Fedora yet.
-If you used the archive before, remove it first with
-`sudo /opt/iolit/install.sh --uninstall`; without `--purge` your settings stay.
 
 **Archive** `Iolit-<version>-linux-x86_64.tar.gz`:
 
@@ -105,7 +105,7 @@ through a link with a key that `iolitctl web` prints on the router. It works in
 a virtual machine but has not been tried on a real router yet, so the router
 build is not in the releases.
 
-## What it does
+## What Iolit does
 
 - **Finds a strategy.** It goes through the Flowseal strategies, checks
   YouTube, Discord, Cloudflare and UDP with each one, and stops at the first
@@ -116,7 +116,7 @@ build is not in the releases.
 - **Keeps checking.** Every 10 minutes and after a network change it checks the
   services. If one stops working, a «Починить» (repair) button appears and
   selects a strategy again for that service only.
-- **Doctor** finds what else is in the way: GoodbyeDPI or an old zapret
+- **Doctor** («Подробности» → «Система») finds what else is in the way: GoodbyeDPI or an old zapret
   running, WinDivert held by another program, or a provider DNS that fakes
   addresses.
 - **Secure DNS** with one switch (Windows 11). If no server answers, your
@@ -125,9 +125,9 @@ build is not in the releases.
 - **A Telegram proxy**, if you want one. More on that
   [below](#telegram-proxy).
 - **Updates.** Strategies update on their own; a new version of the app
-  installs when you press «Обновить» (update). If things get worse after an
-  update or the service does not come back up, it rolls back. Every update is
-  signed.
+  installs when you press «Обновить» (update). If new strategies pass the
+  checks worse than the old ones, the old ones come back; if the service does
+  not start after an app update, the previous version comes back.
 - **A report.** If something breaks, press «Сохранить отчёт» (save report) and
   send us the file. IP addresses and your own sites in it are masked.
 - **Error codes.** Every known problem shows a short code such as `WD-BUSY`
@@ -147,15 +147,14 @@ done by the `zapretd` service, which only accepts a fixed set of commands and
 never runs paths or scripts it is handed. The engine is the unmodified
 `winws2.exe` and WinDivert driver, pinned to a known version. On Linux the
 service talks to the window over a Unix socket and runs the unmodified
-`nfqws2` with nftables. We never run
-Flowseal's `.bat` files: in CI our strategy compiler, written in Rust, reads
-them and turns them into a signed bundle. The app checks every update against a
-key built into it.
+`nfqws2` with nftables. We never run Flowseal's `.bat` files: in CI our
+strategy compiler, written in Rust, reads them and turns them into a signed
+bundle.
 
 ## What it changes on your computer
 
-- A folder in `C:\Program Files\Iolit`, shortcuts in the Start menu and on the desktop, and an entry in
-  "Apps".
+- A folder in `C:\Program Files\Iolit`, shortcuts in the Start menu and on the
+  desktop, and an entry in "Apps".
 - The **Iolit** service, which starts with Windows. Its settings live in
   `C:\ProgramData\Iolit`.
 - The **WinDivert** driver, loaded while the bypass is on. If you need to stop
@@ -169,7 +168,7 @@ key built into it.
 | What you see | Code | What to do |
 | --- | --- | --- |
 | «Служба не найдена» (service not found) | `SVC-DOWN` | Restart the computer. If that does not help, install the latest version over it and send us the report. |
-| Doctor says another program holds WinDivert | `WD-BUSY` | Usually an old zapret or GoodbyeDPI. Close it, press the «остановить WinDivert» shortcut and turn the bypass on again. If that does not help, restart the computer. It has to be "Restart": after "Shut down", fast startup keeps the driver in memory. |
+| Doctor says another program holds WinDivert | `WD-BUSY` | Usually an old zapret or GoodbyeDPI. Close it, press the «Iolit — остановить WinDivert» shortcut and turn the bypass on again. If that does not help, restart the computer. Use "Restart", not "Shut down": after a shutdown, fast startup keeps the driver in memory. |
 | A check fails with a DNS error | `DNS-BLOCKED` | Your provider hides the real address, and the bypass cannot fix that. Turn on secure DNS from the hint or in «Настройки» (settings). |
 | The YouTube site opens but video does not play | | In «Настройки» try another «Режим видео YouTube» (YouTube video mode), then restart the browser. |
 | Discord voice does not work | | The current strategy does not cover UDP. Press «Подобрать стратегию». |
@@ -179,8 +178,8 @@ key built into it.
 
 Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS.md).
 
-Nothing here helped? Save the report («Подробности» on the main page → «Сохранить
-отчёт») and attach it to an
+If nothing here helped, save the report («Подробности» on the main page →
+«Сохранить отчёт») and attach it to an
 [issue](https://github.com/mournami/iolit/issues).
 
 ## Telegram proxy
@@ -191,7 +190,7 @@ the bypass. It is our Rust port of the core of
 Desktop connects to `127.0.0.1:1443`, and the service carries its traffic over
 a WebSocket to Telegram's own gateways (`kws*.web.telegram.org`), or over plain
 TCP when a server has no gateway. The traffic stays encrypted by Telegram; the
-proxy only changes the wrapping.
+proxy only carries it inside a WebSocket.
 
 We left out the original's Cloudflare fallback so that nobody else is in the
 chain. The downside is that where direct TCP to Telegram is blocked, some media
@@ -237,12 +236,10 @@ them by hand.
 
 We asked [SignPath Foundation](https://signpath.org) for free code signing and
 were turned down: the project is not well enough known yet. We will apply again
-once it has grown. If Iolit helped you, a star on the repository brings that
-day closer.
+once more people use it.
 
-Windows code signing and update signing are different things. Updates inside
-the app are signed with our own key and checked against a key built into the
-app, even though the installer itself has no Windows signature.
+Updates inside the app are signed with our own key and checked against a key
+built into the app, even though the installer itself has no Windows signature.
 
 Authors: [mournami](https://github.com/mournami),
 [pushmoveax](https://github.com/pushmoveax).
