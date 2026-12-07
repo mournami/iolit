@@ -8,13 +8,17 @@
   import { scrollbars } from './scrollbars';
   import { appearance } from './appearance.svelte';
   import { applyWindowIcon } from './windowIcon';
+  import CodeTag from './components/CodeTag.svelte';
   import Mark from './components/Mark.svelte';
+  import { splitCode } from './codes';
   import Overview from './components/Overview.svelte';
   import Settings from './components/Settings.svelte';
   import WindowControls from './components/WindowControls.svelte';
 
   // Windows and Linux use the application title row and window controls.
   const ownFrame = tauri && /Windows|Linux/.test(navigator.userAgent);
+
+  const errorText = $derived(splitCode(app.error));
 
   const pages: { id: Page; label: string; icon: string }[] = [
     { id: 'overview', label: 'Главная', icon: 'home' },
@@ -113,7 +117,7 @@
         {#if app.error}
           <div class="alert bad" role="alert">
             <Icon name="alert" size={16} />
-            <p>{app.error}</p>
+            <p>{errorText.text}{#if errorText.code}<CodeTag code={errorText.code} />{/if}</p>
             <button class="icon-btn" aria-label="Закрыть сообщение об ошибке" onclick={() => (app.error = '')}>
               <Icon name="close" size={14} />
             </button>

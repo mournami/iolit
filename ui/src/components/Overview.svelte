@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import CodeTag from './CodeTag.svelte';
+  import { splitCode } from '../codes';
   import { app, bundleLine, formatClock, plural } from '../store.svelte';
   import Details from './Details.svelte';
   import Power from './Power.svelte';
@@ -143,7 +145,7 @@
         <div class="alert {op.error ? 'bad' : 'good'}" role="status">
           <Icon name={op.error ? 'alert' : 'check'} size={16} />
           <p>
-            {#if op.error}{op.error}{/if}
+            {#if op.error}{@const failure = splitCode(op.error)}{failure.text}{#if failure.code}<CodeTag code={failure.code} />{/if}{/if}
             {#if op.notice}{op.notice}{/if}
             {#if op.winner === 'composite'}
               Включена стратегия, собранная по сервисам ({chosen?.description ?? 'у каждого сервиса своя'}): она дважды

@@ -2,6 +2,7 @@
   // What used to be the «Проверка» page beyond the service list: the system
   // check (Doctor), what the engine can do and the full report.
   import { native } from '../api';
+  import CodeTag from './CodeTag.svelte';
   import Icon from '../Icon.svelte';
   import { app } from '../store.svelte';
 
@@ -35,7 +36,7 @@
         {#each app.doctorChecks as check}
           <div class="kv">
             <dt>{check.name}</dt>
-            <dd class="state" class:bad={!check.ok}><i></i>{check.detail || (check.ok ? 'В порядке' : 'Есть проблема')}</dd>
+            <dd class="state" class:bad={!check.ok}><i></i>{check.detail || (check.ok ? 'В порядке' : 'Есть проблема')}{#if check.code}<CodeTag code={check.code} />{/if}</dd>
           </div>
         {/each}
       </dl>
@@ -118,7 +119,16 @@
     background: var(--hover);
   }
   .kv dt {
+    flex: none;
     color: var(--text-2);
+  }
+  /* A failed check explains what to do: let it wrap instead of overflowing. */
+  .kv dd.state {
+    display: inline-block;
+    height: auto;
+    min-height: 22px;
+    padding: 1px 8px;
+    white-space: normal;
   }
   .empty {
     margin-top: 8px;

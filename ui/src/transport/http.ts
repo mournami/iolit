@@ -7,7 +7,7 @@ import type { Command, Transport } from './index';
 const KEY = 'iolit-web-token';
 /** Safe to send twice; anything that changes state is sent once. */
 const READS: ReadonlySet<Command> = new Set(['snapshot', 'domains', 'logs', 'report']);
-const NO_ACCESS = 'Нет доступа. На роутере выполните iolitctl web и откройте ссылку оттуда.';
+const NO_ACCESS = 'Нет доступа. На роутере выполните iolitctl web и откройте ссылку оттуда. [WEB-TOKEN]';
 
 /** Commands of the desktop window that do not exist for a router. */
 const DESKTOP_ONLY: Partial<Record<Command, string>> = {

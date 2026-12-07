@@ -3,6 +3,7 @@
   // brand colour while the bypass is on.
   import { native, web } from '../api';
   import Icon from '../Icon.svelte';
+  import CodeTag from './CodeTag.svelte';
   import { app, formatUptime } from '../store.svelte';
 
 
@@ -85,6 +86,7 @@
       <p class="connecting"><span class="spin"><Icon name="refresh" size={16} /></span>{state.sub}</p>
     {:else}
       <h1 class="title">{state.title}</h1>
+      {#if mode === 'missing'}<CodeTag code={web ? 'WEB-TOKEN' : 'SVC-DOWN'} own />{/if}
       <p class="sub">{pendingText || state.sub}</p>
     {/if}
   </div>
