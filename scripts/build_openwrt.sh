@@ -18,7 +18,7 @@ version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"
 sh scripts/fetch_linux_engine.sh "$arch"
 [ -d node_modules ] || npm ci
 npm run build
-if cargo zigbuild --version >/dev/null 2>&1; then
+if command -v cargo-zigbuild >/dev/null; then
     cargo zigbuild --release --locked -p zapretd -p iolitctl --target "$target" --target-dir "$target_dir"
 else
     cargo build --release --locked -p zapretd -p iolitctl --target "$target" --target-dir "$target_dir"

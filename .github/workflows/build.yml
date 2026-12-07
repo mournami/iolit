@@ -234,7 +234,12 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-${{ runner.arch }}-openwrt-rust-${{ hashFiles('Cargo.lock') }}
-      - run: pip install --user cargo-zigbuild
+      - name: Install cargo-zigbuild
+        run: |
+          pip install --user cargo-zigbuild
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # Without it the script falls back to plain cargo, which has no ARM C compiler here.
+      - run: command -v cargo-zigbuild
       - run: sh -n packaging/openwrt/install.sh && sh -n packaging/openwrt/iolit.init
       - name: Build both archives and check their binaries
         run: |
