@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build the OpenWrt router archive for aarch64 or armv7: the static service
-# and CLI, upstream nfqws2, the runtime catalog, procd init and installer.
+# and CLI, upstream nfqws2, the runtime catalog, procd init, installer and the
+# same UI as the window, served to the home network by `zapretd --web`.
 # Cross-compiles with `cargo zigbuild` when it is installed, otherwise with
 # plain cargo and whatever C compiler and linker the environment sets.
 set -eu
@@ -15,6 +16,8 @@ export LC_ALL=C
 target_dir=${CARGO_TARGET_DIR:-target}
 version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
 sh scripts/fetch_linux_engine.sh "$arch"
+[ -d node_modules ] || npm ci
+npm run build
 if cargo zigbuild --version >/dev/null 2>&1; then
     cargo zigbuild --release --locked -p zapretd -p iolitctl --target "$target" --target-dir "$target_dir"
 else
@@ -37,6 +40,7 @@ root="$stage/iolit"
 mkdir -p "$root/bin" "$root/init"
 cp "$release/zapretd" "$release/iolitctl" "$root/bin/"
 chmod 755 "$root/bin/zapretd" "$root/bin/iolitctl"
+cp -R ui/dist "$root/web"
 cargo run --locked -p zbuild --target-dir "$target_dir" -- prepare-linux --out "$root/runtime/linux"
 cp "work/nfqws2-$arch" "$root/runtime/linux/bin/nfqws2"
 chmod 755 "$root/runtime/linux/bin/nfqws2"

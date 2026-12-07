@@ -35,8 +35,9 @@ esac
 echo 'Когда загрузится, нажмите Enter и один раз включите DHCP:'
 echo '  uci set network.lan.proto=dhcp; uci delete network.lan.ipaddr; uci commit network; /etc/init.d/network restart'
 echo 'Потом из другого терминала: ssh -p 2222 root@127.0.0.1'
+echo 'Веб-интерфейс после установки: http://127.0.0.1:8089/#<токен из iolitctl web>'
 # shellcheck disable=SC2086
 exec qemu-system-aarch64 -M virt $accel -smp 2 -m 512 -bios "$firmware" \
     -drive "file=$dir/disk.img,format=raw,if=virtio" \
-    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
+    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8089-:8089 \
     -nographic

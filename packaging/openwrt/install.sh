@@ -126,4 +126,5 @@ if "$cli" status 2>/dev/null | grep -q 'Обход включён'; then
 else
     echo 'Iolit установлен. Обход выключен, включить: iolitctl on'
 fi
+echo 'Управление из браузера: выполните iolitctl web и откройте ссылку на устройстве в домашней сети.'
 echo 'Подобрать стратегию: iolitctl select. Удалить: /opt/iolit/install.sh --uninstall'

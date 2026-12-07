@@ -219,6 +219,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf
@@ -240,6 +245,7 @@ jobs:
             tar -xzf "outputs/iolit-openwrt-$arch-development.tar.gz" -C "outputs/$arch"
             (cd "outputs/$arch/iolit" && sha256sum -c --quiet SHA256SUMS)
             file "outputs/$arch/iolit/bin/zapretd" "outputs/$arch/iolit/bin/iolitctl" "outputs/$arch/iolit/runtime/linux/bin/nfqws2"
+            test -f "outputs/$arch/iolit/web/index.html"
           done
           file outputs/aarch64/iolit/bin/zapretd | grep -q 'ARM aarch64.*statically linked'
           file outputs/armv7/iolit/bin/zapretd | grep -q 'ARM, EABI5.*statically linked'
