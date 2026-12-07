@@ -16,48 +16,50 @@ English · [Русский](README.ru.md)
 
 <!-- Screenshot of the main window on Windows goes here: docs/assets/main-window.png -->
 
-Iolit brings back YouTube, Discord and Telegram on Windows and Linux where
-they are throttled or blocked. The Linux version is experimental for now. Install it, press a button, and it finds a working
-strategy, keeps an eye on it and updates itself. There is no VPN and no server
-of ours in the middle: your traffic goes straight from your computer, as it
-always did.
+Iolit brings back YouTube, Discord and Telegram where your provider throttles or
+blocks them. Install it, press a button, and it finds a working strategy, keeps
+checking it and updates itself. There is no VPN and no server of ours in the
+middle: your traffic goes straight from your computer.
 
 Under the hood are the [zapret2](https://github.com/bol-van/zapret2) engine by
 bol-van, the
 [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)
 strategies by Flowseal, and our Rust port of his
-[tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) for Telegram. No more trying `.bat` files one by one as
-administrator; if your provider changes something, the «Починить» (repair)
-button is enough.
+[tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) for Telegram. You do not
+have to try `.bat` files one by one as administrator. If your provider changes
+something, press «Починить» (repair).
+
+## Install on Windows
+
+1. Download **`Iolit-Setup.exe`** from the
+   [latest release](https://github.com/mournami/iolit/releases/latest).
+2. Run it and allow the administrator prompt. The installer does the rest and
+   opens the app.
+3. Press **«Включить обход»** (turn on). The first time, Iolit finds a working
+   strategy; this takes up to three minutes.
+
+The bypass stays off until you turn it on. The interface is in Russian.
+
+> [!NOTE]
+> The installer is not signed yet, so Windows SmartScreen warns about it. Click
+> "More info" → "Run anyway". Some antivirus programs flag WinDivert, the packet
+> driver that every zapret build uses. More on signing
+> [below](#code-signing-policy).
+
+If Iolit helped you, please star the repository (the **Star** button at the top
+of the page). It helps people find the project, and free code signing, which
+would remove the Windows warning, is only given to projects that are visibly in
+use.
 
 ## Linux x86_64 (experimental)
 
-Releases include a Linux archive with the GTK desktop client, service, CLI and
-nfqws2. Download `Iolit-<version>-linux-x86_64.tar.gz` from the
-[latest release](https://github.com/mournami/iolit/releases/latest), then:
+Iolit on Linux has been tried on Arch/EndeavourOS and on Ubuntu 24.04 in CI;
+other distributions are not verified. It needs nftables with NFQUEUE, and the
+window also needs GTK3, WebKitGTK 4.1 and AppIndicator. All files are in the
+[latest release](https://github.com/mournami/iolit/releases/latest). There are
+three ways to install.
 
-```sh
-tar -xzf Iolit-*-linux-x86_64.tar.gz
-sudo sh iolit/install.sh
-```
-
-Log out and back in for the `iolit` group, then run `iolit-gui` as your regular
-user. Requires nftables/NFQUEUE, GTK3, WebKitGTK 4.1 and AppIndicator. Linux support is
-experimental: earlier releases were tried on Arch/EndeavourOS, other
-distributions are not verified, and the GUI needs compatible system libraries. Strategy results
-depend on the network; homepage probes do not confirm YouTube playback. Linux
-updates are installed from a new archive. See [development notes](docs/development.md).
-
-Releases also include `Iolit-<version>-linux-x86_64.AppImage` for the desktop
-client. Install the matching service from the archive above first, then make
-the AppImage executable and launch it as your regular user. It bundles GUI
-libraries; it does not install the privileged service or nfqws2. Builds use
-Ubuntu 24.04 in CI; compatibility with older glibc versions is not verified.
-If FUSE is unavailable, launch with `--appimage-extract-and-run`.
-
-Since 0.5.3, releases also include `Iolit-<version>-linux-x86_64.deb` and
-`Iolit-<version>-linux-x86_64.rpm`, which install into `/usr/lib/iolit` and
-register a systemd unit:
+**DEB or RPM package** (since 0.5.3):
 
 ```sh
 sudo apt install ./Iolit-*-linux-x86_64.deb    # or: sudo dnf install ./Iolit-*-linux-x86_64.rpm
@@ -65,60 +67,58 @@ sudo usermod -aG iolit "$USER"
 sudo systemctl enable --now iolit
 ```
 
-Log in again, then run `iolit-gui`. The package does not start the service by
-itself; removing it stops the service and keeps your settings in
-`/var/lib/iolit`. If you used the archive before, first remove it with
-`sudo /opt/iolit/install.sh --uninstall` (without `--purge`, so the settings
-stay). The DEB is installed and removed in CI on Ubuntu 24.04; the RPM has not
-been tried on Fedora yet.
+Log in again to join the `iolit` group, then run `iolit-gui`. The package
+installs into `/usr/lib/iolit` and does not start the service by itself.
+Removing it stops the service and keeps your settings in `/var/lib/iolit`. The
+DEB is tested in CI on Ubuntu 24.04; the RPM has not been tried on Fedora yet.
+If you used the archive before, remove it first with
+`sudo /opt/iolit/install.sh --uninstall`; without `--purge` your settings stay.
+
+**Archive** `Iolit-<version>-linux-x86_64.tar.gz`:
+
+```sh
+tar -xzf Iolit-*-linux-x86_64.tar.gz
+sudo sh iolit/install.sh
+```
+
+Log in again, then run `iolit-gui` as your regular user. To update, install a
+new archive the same way.
+
+**AppImage** `Iolit-<version>-linux-x86_64.AppImage` is the window alone, with
+its own libraries; it does not install the service or nfqws2. Install the
+service of the same version from the package or the archive first, then make
+the AppImage executable (`chmod +x`) and run it as your regular user. If FUSE is
+unavailable, add `--appimage-extract-and-run`. It is built on Ubuntu 24.04 and
+may not start on systems with an older glibc.
+
+Results depend on the network, and a passing check of the YouTube home page
+does not mean video will play. More about Linux in the
+[development notes](docs/development.md).
 
 ## Routers (OpenWrt, in development)
 
-We are bringing Iolit to OpenWrt routers, so that every device at home goes
-through the bypass without installing anything. The router build (aarch64 and
-armv7) runs the same service, and you control it from a browser on any device
-in your home network: the same window as on the computer. The page is only
-reachable from the home network and only with the key that `iolitctl web`
-prints on the router. It works in a test router (virtual machine) but has not
-been tried on real hardware yet, so it is not in the releases.
-
-## Quick start (Windows)
-
-1. Download **`Iolit-Setup.exe`** from the
-   [latest release](https://github.com/mournami/iolit/releases/latest).
-2. Run it and allow the administrator prompt. The installer does the rest and
-   opens the app.
-3. Press **«Включить обход»** (turn on). The first time, Iolit also finds a
-   working strategy by itself; this takes up to three minutes.
-
-After installing, the bypass stays off until you turn it on. The interface is
-in Russian.
-
-> [!NOTE]
-> The installer is not signed yet, so Windows SmartScreen will complain about
-> it. Click "More info" → "Run anyway". Some antivirus programs also flag
-> WinDivert, the packet driver that every zapret build uses. Signing will come
-> later, see the [code signing policy](#code-signing-policy).
-
-If Iolit brought YouTube, Discord or Telegram back for you, please star the
-repository with the **Star** button at the top of the page. It helps people
-find the project, and free code signing, which would stop the Windows warning,
-is only given to projects that are visibly in use.
+We are bringing Iolit to OpenWrt routers, so that the bypass works for every
+device at home at once. The router (aarch64 and armv7) runs the same service,
+and you control it from a browser on any device in your home network, in the
+same window as on a computer. The page opens only from the home network and only
+through a link with a key that `iolitctl web` prints on the router. It works in
+a virtual machine but has not been tried on a real router yet, so the router
+build is not in the releases.
 
 ## What it does
 
-- **Finds a strategy for you.** It goes through the Flowseal strategies, checks
+- **Finds a strategy.** It goes through the Flowseal strategies, checks
   YouTube, Discord, Cloudflare and UDP with each one, and stops at the first
   one that makes everything work.
 - **Builds its own when no single one is enough.** Sometimes one strategy fixes
   YouTube and another fixes Discord. Iolit then takes the part that worked from
   each.
-- **Keeps an eye on things.** Every 10 minutes and after a network change it
-  quietly checks the services. If one stops working, a «Починить» (repair)
-  button appears and re-selects a strategy for that service only.
-- **Doctor** tells you when something else is in the way: GoodbyeDPI or an old
-  zapret is running, another program holds WinDivert, or your provider's DNS
-  hides the real address.
+- **Keeps checking.** Every 10 minutes and after a network change it checks the
+  services. If one stops working, a «Починить» (repair) button appears and
+  selects a strategy again for that service only.
+- **Doctor** finds what else is in the way: GoodbyeDPI or an old zapret
+  running, WinDivert held by another program, or a provider DNS that fakes
+  addresses.
 - **Secure DNS** with one switch (Windows 11). If no server answers, your
   previous settings come back.
 - **Your own sites**, for anything the built-in lists miss.
@@ -128,9 +128,8 @@ is only given to projects that are visibly in use.
   installs when you press «Обновить» (update). If things get worse after an
   update or the service does not come back up, it rolls back. Every update is
   signed.
-- **A report for us.** If something breaks, press «Сохранить отчёт» (save
-  report) and send us the file. It has what we need to find the cause, with
-  IP addresses and your own sites masked.
+- **A report.** If something breaks, press «Сохранить отчёт» (save report) and
+  send us the file. IP addresses and your own sites in it are masked.
 - **Error codes.** Every known problem shows a short code such as `WD-BUSY`
   or `DNS-BLOCKED`. Send us the code; [docs/ERRORS.md](docs/ERRORS.md)
   explains each one and what to do.
@@ -180,7 +179,8 @@ key built into it.
 
 Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS.md).
 
-Nothing here helped? Save the report on the «Проверка» page and attach it to an
+Nothing here helped? Save the report («Подробности» on the main page → «Сохранить
+отчёт») and attach it to an
 [issue](https://github.com/mournami/iolit/issues).
 
 ## Telegram proxy
