@@ -137,16 +137,18 @@ key built into it.
 
 ## Troubleshooting
 
-| What you see | What to do |
-| --- | --- |
-| «Служба не найдена» (service not found) | Restart the computer. If that does not help, install the latest version over it and send us the report. |
-| Doctor says another program holds WinDivert | Usually an old zapret or GoodbyeDPI. Close it, press the «остановить WinDivert» shortcut and turn the bypass on again. If that does not help, restart the computer. It has to be "Restart": after "Shut down", fast startup keeps the driver in memory. |
-| A check fails with a DNS error | Your provider hides the real address, and the bypass cannot fix that. Turn on secure DNS from the hint or in «Настройки» (settings). |
-| The YouTube site opens but video does not play | In «Настройки» try another «Режим видео YouTube» (YouTube video mode), then restart the browser. |
-| Discord voice does not work | The current strategy does not cover UDP. Press «Подобрать стратегию». |
-| A VPN is on, and YouTube or Discord are slow | The bypass leaves traffic inside the VPN alone and works for what goes past it. Exclude the browser, Discord or these sites from the VPN (split tunneling in its settings), and they go direct, through the bypass. Selection and checks go past the VPN by themselves. |
-| Updates do not download | Nothing to do: if GitHub does not open, the app gets the files from mirrors. |
-| «Порт 1443 занят» (port 1443 is busy) | Most likely the original TG WS Proxy is running. Close it; the same proxy is built in. |
+| What you see | Code | What to do |
+| --- | --- | --- |
+| «Служба не найдена» (service not found) | `SVC-DOWN` | Restart the computer. If that does not help, install the latest version over it and send us the report. |
+| Doctor says another program holds WinDivert | `WD-BUSY` | Usually an old zapret or GoodbyeDPI. Close it, press the «остановить WinDivert» shortcut and turn the bypass on again. If that does not help, restart the computer. It has to be "Restart": after "Shut down", fast startup keeps the driver in memory. |
+| A check fails with a DNS error | `DNS-BLOCKED` | Your provider hides the real address, and the bypass cannot fix that. Turn on secure DNS from the hint or in «Настройки» (settings). |
+| The YouTube site opens but video does not play | | In «Настройки» try another «Режим видео YouTube» (YouTube video mode), then restart the browser. |
+| Discord voice does not work | | The current strategy does not cover UDP. Press «Подобрать стратегию». |
+| A VPN is on, and YouTube or Discord are slow | | The bypass leaves traffic inside the VPN alone and works for what goes past it. Exclude the browser, Discord or these sites from the VPN (split tunneling in its settings), and they go direct, through the bypass. Selection and checks go past the VPN by themselves. |
+| Updates do not download | | Nothing to do: if GitHub does not open, the app gets the files from mirrors. |
+| «Порт 1443 занят» (port 1443 is busy) | `TG-PORT` | Most likely the original TG WS Proxy is running. Close it; the same proxy is built in. |
+
+Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS.md).
 
 Nothing here helped? Save the report on the «Проверка» page and attach it to an
 [issue](https://github.com/mournami/iolit/issues).
