@@ -179,7 +179,10 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
     }
     let operations = Arc::new(OperationManager::new(controller.data.clone()));
     let controller = Arc::new(Mutex::new(controller));
-    match operations.recover(&controller).await {
+    let recovered = operations.recover(&controller).await;
+    // A selection the recovery resumed must not be followed by another.
+    let idle = matches!(recovered, Ok(false));
+    match recovered {
         Ok(false) => {
             let controller = &mut *controller.lock().await;
             if std::fs::read_to_string(controller.data.join("enabled"))
@@ -191,6 +194,13 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
         }
         Ok(true) => {}
         Err(_) => {} // Recovery failure is visible in snapshot; never enable a half-selected state.
+    }
+    if idle
+        && let Err(e) = crate::service::select_after_engine_change(&operations, &controller).await
+    {
+        controller.lock().await.warning = Some(format!(
+            "Подбор после обновления движка не запустился: {e:#}"
+        ));
     }
     if let Some(key) = key {
         match (HttpFetch::new(), updater::load_sources(&install)) {

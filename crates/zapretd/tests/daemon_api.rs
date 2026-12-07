@@ -499,6 +499,7 @@ async fn first_enable_starts_a_selection_once() {
     let (daemon, data) = two_strategy_daemon(again.path());
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("first-selection"), b"1").unwrap();
+    std::fs::write(data.join("strategy-engine"), "winws").unwrap();
     daemon.dispatch(DaemonCommand::Enable).await.unwrap();
     assert!(!busy(&daemon).await);
 }
@@ -509,9 +510,63 @@ async fn enable_after_a_chosen_strategy_does_not_select() {
     let (daemon, data) = two_strategy_daemon(dir.path());
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("strategy"), "alt").unwrap();
+    std::fs::write(data.join("strategy-engine"), "winws").unwrap();
     daemon.dispatch(DaemonCommand::Enable).await.unwrap();
     assert!(!busy(&daemon).await);
     assert!(!data.join("first-selection").exists());
+}
+
+/// Flowseal 2.0 kept the 1.x names for other strategies: a choice made for
+/// another engine, or before the engine was recorded, is selected again once.
+#[tokio::test]
+async fn a_strategy_chosen_for_another_engine_is_selected_again_once() {
+    for saved in [None, Some("winws2")] {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, data) = two_strategy_daemon(dir.path());
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("strategy"), "alt").unwrap();
+        if let Some(engine) = saved {
+            std::fs::write(data.join("strategy-engine"), engine).unwrap();
+        }
+        daemon.dispatch(DaemonCommand::Enable).await.unwrap();
+        assert!(
+            busy(&daemon).await,
+            "saved engine {saved:?} must select again"
+        );
+        // Recorded at the start, so a cancelled selection is not repeated.
+        assert_eq!(
+            std::fs::read(data.join("strategy-engine")).unwrap(),
+            b"winws"
+        );
+        daemon
+            .dispatch(DaemonCommand::CancelOperation)
+            .await
+            .unwrap();
+        while busy(&daemon).await {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        daemon.dispatch(DaemonCommand::Disable).await.unwrap();
+        daemon.dispatch(DaemonCommand::Enable).await.unwrap();
+        assert!(!busy(&daemon).await);
+    }
+}
+
+#[tokio::test]
+async fn choosing_a_strategy_records_its_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let (daemon, data) = two_strategy_daemon(dir.path());
+    daemon
+        .dispatch(DaemonCommand::SetStrategy {
+            strategy_id: "alt".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(data.join("strategy-engine")).unwrap(),
+        b"winws"
+    );
+    daemon.dispatch(DaemonCommand::Enable).await.unwrap();
+    assert!(!busy(&daemon).await);
 }
 
 /// Remembers what the engine was started with; refuses `--broken`.

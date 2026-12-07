@@ -18,6 +18,10 @@ const COMPOSITE: &str = "composite.json";
 const YOUTUBE_WS: &str = "youtube-ws";
 /// Written once the first enable has started a selection, so it never repeats.
 const FIRST_SELECTION: &str = "first-selection";
+/// The engine (winws or winws2) the saved strategy was chosen for. Flowseal
+/// 2.0 kept the 1.x strategy names for different strategies, so a choice made
+/// for the other engine (or before this file existed) is selected again.
+const STRATEGY_ENGINE: &str = "strategy-engine";
 
 pub struct Controller<E: Engine> {
     pub(crate) root: PathBuf,
@@ -178,8 +182,34 @@ impl<E: Engine> Controller<E> {
             let _ = self.start().await;
             return Err(e);
         }
-        std::fs::write(self.data.join("strategy"), id)?;
+        self.save_strategy()
+    }
+    /// Store the active strategy and the engine it was chosen for.
+    fn save_strategy(&self) -> Result<()> {
+        std::fs::write(self.data.join("strategy"), &self.active)?;
+        self.save_engine()
+    }
+    fn save_engine(&self) -> Result<()> {
+        if let Some(engine) = catalog_engine(&self.catalog) {
+            std::fs::write(self.data.join(STRATEGY_ENGINE), engine)?;
+        }
         Ok(())
+    }
+    /// A strategy was chosen, but for the other engine or by a version that
+    /// did not record the engine: its name may now mean another strategy.
+    fn chosen_for_other_engine(&self) -> Result<bool> {
+        let chosen = [FIRST_SELECTION, "strategy", COMPOSITE]
+            .iter()
+            .map(|name| self.data.join(name).try_exists())
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .any(|exists| exists);
+        let saved = match std::fs::read_to_string(self.data.join(STRATEGY_ENGINE)) {
+            Ok(engine) => Some(engine.trim().to_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(chosen && saved.as_deref() != catalog_engine(&self.catalog))
     }
     /// The YouTube video mode in use: the user's, or the bundle's default.
     fn youtube_status(&self) -> Option<YoutubeWsStatus> {
@@ -224,24 +254,28 @@ impl<E: Engine> Controller<E> {
         Ok(())
     }
     /// True once, on the first enable of an installation that has never had a
-    /// strategy chosen or selected: the caller then starts a selection. A
-    /// bundle with a single strategy has nothing to choose from.
-    fn take_first_selection(&self) -> Result<bool> {
+    /// strategy chosen or selected, and once after the engine changed under a
+    /// chosen strategy (see `STRATEGY_ENGINE`): the caller then starts a
+    /// selection. A bundle with a single strategy has nothing to choose from.
+    pub(crate) fn take_first_selection(&self) -> Result<bool> {
         let chosen = [FIRST_SELECTION, "strategy", COMPOSITE]
             .iter()
             .map(|name| self.data.join(name).try_exists())
             .collect::<std::io::Result<Vec<_>>>()?
             .into_iter()
             .any(|exists| exists);
+        let stale = self.chosen_for_other_engine()?;
         let choices = self
             .catalog
             .iter()
             .filter(|s| s.supported && s.id != zapret_core::composite::ID)
             .count();
-        if chosen || choices < 2 {
+        if (chosen && !stale) || choices < 2 {
             return Ok(false);
         }
         std::fs::write(self.data.join(FIRST_SELECTION), b"1")?;
+        // Recorded now, so a cancelled or failed selection is not repeated.
+        self.save_engine()?;
         Ok(true)
     }
     /// Stored user domains, one per line, in the form winws matches.
@@ -398,6 +432,14 @@ fn load_youtube(root: &std::path::Path) -> (Option<youtube_ws::Modes>, Option<St
     }
 }
 
+/// The engine of a catalog's bundle strategies, as stored in `STRATEGY_ENGINE`.
+fn catalog_engine(catalog: &[Strategy]) -> Option<&'static str> {
+    catalog
+        .iter()
+        .find(|s| s.id != zapret_core::composite::ID)
+        .map(|s| strategy::windows_engine(s).file().trim_end_matches(".exe"))
+}
+
 /// The bundle catalog plus the saved composite, if it is valid. A composite
 /// for the other engine (made before a Flowseal 2.0 bundle, or the other way
 /// round) cannot run on this bundle and is left out.
@@ -414,6 +456,37 @@ fn with_composite(mut catalog: Vec<Strategy>, data: &std::path::Path) -> Vec<Str
     catalog.retain(|s| s.id != zapret_core::composite::ID);
     catalog.extend(saved);
     catalog
+}
+
+/// After the service starts with the bypass on: select again if the saved
+/// strategy was chosen for another engine (see `STRATEGY_ENGINE`). The
+/// selection keeps the bypass on and restores it if nothing works.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) async fn select_after_engine_change<E: Engine + 'static>(
+    operations: &Arc<OperationManager>,
+    controller: &Arc<Mutex<Controller<E>>>,
+) -> Result<()> {
+    let targets = {
+        let controller = controller.lock().await;
+        let enabled =
+            std::fs::read(controller.data.join("enabled")).is_ok_and(|v| v.trim_ascii() == b"1");
+        // With no way past a VPN there is nothing to select by; the next
+        // enable or restart does it.
+        if !enabled
+            || !crate::vpn::active().is_none_or(|v| v.around.is_some())
+            || !controller.take_first_selection()?
+        {
+            return Ok(());
+        }
+        controller.targets.clone()
+    };
+    operations
+        .launch(
+            controller.clone(),
+            Arc::new(NetworkProbes { targets }),
+            Mode::Select,
+        )
+        .await
 }
 
 pub struct Daemon<E: Engine> {
