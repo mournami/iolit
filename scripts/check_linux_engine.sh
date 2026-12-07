@@ -8,6 +8,8 @@ unshare --mount --propagation private --pid --fork --kill-child --mount-proc --n
 cd "$1"
 mount -t tmpfs tmpfs /run
 mount -t tmpfs tmpfs /var/lib
+# /sys of this network namespace: the service finds VPN tunnels there.
+mount -t sysfs sysfs /sys
 # The engine drops to nobody. Test the installed layout outside private home directories.
 mount -t tmpfs tmpfs /opt
 cp -R . /opt/iolit
