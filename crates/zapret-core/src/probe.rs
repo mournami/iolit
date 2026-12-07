@@ -58,6 +58,23 @@ pub async fn run(targets: &TargetList) -> Vec<ProbeResult> {
 
 async fn http_probe(id: &str, name: &str, url: &str) -> ProbeResult {
     let start = Instant::now();
+    let (result, warning) = get(url, None).await;
+    ProbeResult {
+        id: id.into(),
+        name: name.into(),
+        protocol: "HTTPS / TCP".into(),
+        ok: result.is_ok(),
+        latency_ms: start.elapsed().as_millis() as u64,
+        detail: result.unwrap_or_else(|e| failure_detail(&e)),
+        warning,
+    }
+}
+
+/// One request, with the fallback for a DNS that does not know the host.
+async fn get(
+    url: &str,
+    tls: Option<&rustls::ClientConfig>,
+) -> (anyhow::Result<String>, Option<String>) {
     let mut warning = None;
     let host = reqwest::Url::parse(url)
         .ok()
@@ -67,7 +84,7 @@ async fn http_probe(id: &str, name: &str, url: &str) -> ProbeResult {
     let mut result = if known.is_some() {
         Err(anyhow::anyhow!("dns error: known from an earlier check"))
     } else {
-        fetch(url, None).await
+        fetch(url, None, tls).await
     };
     // A DNS failure says nothing about DPI: ask a public resolver over HTTPS
     // and check the service by that address, so strategy selection measures
@@ -81,7 +98,7 @@ async fn http_probe(id: &str, name: &str, url: &str) -> ProbeResult {
         }
     {
         remember_addresses(&host, &addresses);
-        result = match fetch(url, Some((&host, &addresses))).await {
+        result = match fetch(url, Some((&host, &addresses)), tls).await {
             Ok(detail) => {
                 warning = Some(DNS_WARNING.to_owned());
                 Ok(format!("{detail} · адрес получен через защищённый DNS"))
@@ -89,21 +106,17 @@ async fn http_probe(id: &str, name: &str, url: &str) -> ProbeResult {
             Err(e) => Err(e.context("системный DNS не знает адрес; по адресу из защищённого DNS")),
         };
     }
-    ProbeResult {
-        id: id.into(),
-        name: name.into(),
-        protocol: "HTTPS / TCP".into(),
-        ok: result.is_ok(),
-        latency_ms: start.elapsed().as_millis() as u64,
-        detail: result.unwrap_or_else(|e| failure_detail(&e)),
-        warning,
-    }
+    (result, warning)
 }
 
 const DNS_WARNING: &str = "DNS этого компьютера не знает адрес сервиса, обычно его блокирует \
     провайдер. Обход работает, но браузер может не открыть сайт, пока не включён защищённый DNS.";
 
-async fn fetch(url: &str, resolved: Option<(&str, &[SocketAddr])>) -> anyhow::Result<String> {
+async fn fetch(
+    url: &str,
+    resolved: Option<(&str, &[SocketAddr])>,
+    tls: Option<&rustls::ClientConfig>,
+) -> anyhow::Result<String> {
     // A DPI block usually shows as a stalled TLS handshake, so every failing
     // check waits for the timeout; selection runs these once per strategy and
     // must stay under 3 minutes. 64 KB arrive well within 7 s on a working line.
@@ -114,6 +127,9 @@ async fn fetch(url: &str, resolved: Option<(&str, &[SocketAddr])>) -> anyhow::Re
         .user_agent("Iolit/0.2 network-check");
     if let Some((host, addresses)) = resolved {
         client = client.resolve_to_addrs(host, addresses);
+    }
+    if let Some(tls) = tls {
+        client = client.use_preconfigured_tls(tls.clone());
     }
     let mut response = client.build()?.get(url).send().await?;
     let status = response.status();
@@ -239,6 +255,130 @@ fn network_cause(error: &anyhow::Error) -> Option<&'static str> {
     None
 }
 
+/// Pages loaded the way a browser does: a large greeting, several
+/// connections at once, and enough data to notice a link that stalls after
+/// the first kilobytes (a small answer never shows that).
+const BROWSER_PAGES: [(&str, &str, &str); 3] = [
+    (
+        "youtube-browser",
+        "YouTube как в браузере",
+        "https://www.youtube.com/",
+    ),
+    (
+        "discord-browser",
+        "Discord как в браузере",
+        "https://discord.com/",
+    ),
+    (
+        "cloudflare-browser",
+        "Загрузка с Cloudflare",
+        "https://speed.cloudflare.com/__down?bytes=100000",
+    ),
+];
+/// Tells which video server this connection gets: `<address> => <name> ...`.
+const VIDEO_MAPPING: &str = "https://redirector.googlevideo.com/report_mapping?di=no";
+const CONNECTIONS: usize = 3;
+const THOROUGH_LIMIT: Duration = Duration::from_secs(10);
+
+/// The second, stricter look selection takes at a strategy that passed every
+/// check. Not shown as separate services; failures never name addresses.
+pub async fn thorough() -> Vec<ProbeResult> {
+    let Ok(tls) = crate::browser_tls::config() else {
+        return Vec::new();
+    };
+    let mut tasks = tokio::task::JoinSet::new();
+    for (id, name, url) in BROWSER_PAGES {
+        let tls = tls.clone();
+        tasks.spawn(async move {
+            let start = Instant::now();
+            let result = within(parallel(url, &tls)).await;
+            extra(id, name, start, result)
+        });
+    }
+    tasks.spawn(async move {
+        let start = Instant::now();
+        let result = within(video_server(&tls)).await;
+        extra("youtube-video", "Видеосервер YouTube", start, result)
+    });
+    let mut results = tasks.join_all().await;
+    results.sort_by(|a, b| a.id.cmp(&b.id));
+    results
+}
+
+async fn within(check: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()> {
+    tokio::time::timeout(THOROUGH_LIMIT, check)
+        .await
+        .unwrap_or_else(|_| Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into()))
+}
+
+/// Every one of several simultaneous connections must get the whole answer
+/// (or its first 64 KB).
+async fn parallel(url: &str, tls: &rustls::ClientConfig) -> anyhow::Result<()> {
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..CONNECTIONS {
+        let (url, tls) = (url.to_owned(), tls.clone());
+        tasks.spawn(async move { get(&url, Some(&tls)).await.0 });
+    }
+    while let Some(result) = tasks.join_next().await {
+        result??;
+    }
+    Ok(())
+}
+
+/// The checks above never touch the servers that send YouTube video.
+async fn video_server(tls: &rustls::ClientConfig) -> anyhow::Result<()> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(7))
+        .connect_timeout(Duration::from_secs(4))
+        .use_preconfigured_tls(tls.clone())
+        .build()?;
+    let mapping = client
+        .get(VIDEO_MAPPING)
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    // An answer in a new format says nothing about the strategy.
+    let Some(host) = video_host(&mapping) else {
+        return Ok(());
+    };
+    parallel(&format!("https://{host}/generate_204"), tls).await
+}
+
+fn video_host(mapping: &str) -> Option<String> {
+    let name = mapping
+        .lines()
+        .next()?
+        .split_once("=> ")?
+        .1
+        .split_whitespace()
+        .next()?;
+    let valid = name.len() <= 40
+        && name.contains('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    valid.then(|| format!("rr1---{name}.googlevideo.com"))
+}
+
+fn extra(id: &str, name: &str, start: Instant, result: anyhow::Result<()>) -> ProbeResult {
+    ProbeResult {
+        id: id.into(),
+        name: name.into(),
+        protocol: "HTTPS / TCP".into(),
+        ok: result.is_ok(),
+        latency_ms: start.elapsed().as_millis() as u64,
+        // The video server's name tells the provider: only the kind of failure.
+        detail: match result {
+            Ok(()) => "Прошла".into(),
+            Err(e) => network_cause(&e).unwrap_or("запрос не прошёл").into(),
+        },
+        warning: None,
+    }
+}
+
 async fn stun_probe(id: &str, name: &str, host: &str, port: u16) -> ProbeResult {
     let start = Instant::now();
     let result = tokio::time::timeout(Duration::from_secs(6), async {
@@ -319,6 +459,34 @@ mod tests {
             "Проверка не прошла: Сервис ответил HTTP 403. Полная работа не подтверждена. \
              Причина блокировки не установлена."
         );
+    }
+
+    #[test]
+    fn video_server_name_from_the_mapping() {
+        let answer = "192.0.2.7 => example-city1 (192.0.2.0/24)\n";
+        assert_eq!(
+            video_host(answer).as_deref(),
+            Some("rr1---example-city1.googlevideo.com")
+        );
+        assert_eq!(
+            video_host("192.0.2.7 => sn-ab12cd (192.0.2.0/24)").as_deref(),
+            Some("rr1---sn-ab12cd.googlevideo.com")
+        );
+        for other in ["", "no arrow", "x => evil.example/ (y)", "x => nodash (y)"] {
+            assert_eq!(video_host(other), None, "{other}");
+        }
+    }
+
+    /// Needs the internet: `cargo test -p zapret-core -- --ignored thorough`.
+    #[tokio::test]
+    #[ignore = "contacts Google, Discord and Cloudflare"]
+    async fn thorough_checks_pass_without_blocking() {
+        let results = thorough().await;
+        for r in &results {
+            eprintln!("{} {} {} ms: {}", r.id, r.ok, r.latency_ms, r.detail);
+        }
+        assert_eq!(results.len(), 4);
+        assert!(results.iter().all(|r| r.ok));
     }
 
     #[test]

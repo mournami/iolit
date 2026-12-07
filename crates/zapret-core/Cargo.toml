@@ -22,10 +22,13 @@ schemars = "1"
 ts-rs = "12"
 tar = "0.4"
 flate2 = "1"
+ml-kem = { version = "0.3", features = ["getrandom"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
 
 [features]
 default = ["network"]
-network = ["dep:reqwest", "dep:getrandom"]
+network = ["dep:reqwest", "dep:getrandom", "dep:ml-kem", "dep:rustls", "dep:webpki-roots"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_System_Services"] }

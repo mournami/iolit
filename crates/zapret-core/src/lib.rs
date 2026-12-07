@@ -1,4 +1,6 @@
 pub mod app_update;
+#[cfg(feature = "network")]
+mod browser_tls;
 pub mod bundle;
 pub mod compiler;
 pub mod composite;
