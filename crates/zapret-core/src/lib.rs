@@ -27,6 +27,10 @@ pub const LINUX_SOCKET: &str = "/run/iolit/iolit.sock";
 pub const LINUX_DATA: &str = "/var/lib/iolit";
 /// Group whose members may control the Linux service without sudo.
 pub const LINUX_GROUP: &str = "iolit";
+/// Router web interface (`zapretd --web`): its port and, in the data folder,
+/// the file with the access token.
+pub const WEB_PORT: u16 = 8089;
+pub const WEB_TOKEN: &str = "web-token";
 pub const WINDOWS_PIPE: &str = r"\\.\pipe\ZapretDesktop.Control.v1";
 pub const MAC_DATA: &str = "/Library/Application Support/Zapret Desktop";
 

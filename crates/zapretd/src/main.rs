@@ -5,9 +5,10 @@ fn main() -> anyhow::Result<()> {
 #[cfg(target_os = "linux")]
 fn main() -> anyhow::Result<()> {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => zapretd::platform::linux::entry(),
+        [] => zapretd::platform::linux::entry(false),
+        [arg] if arg == "--web" => zapretd::platform::linux::entry(true),
         [arg] if arg == "--cleanup" => zapretd::platform::linux::cleanup(),
-        _ => anyhow::bail!("usage: zapretd [--cleanup]"),
+        _ => anyhow::bail!("usage: zapretd [--web | --cleanup]"),
     }
 }
 #[cfg(not(any(windows, target_os = "linux")))]

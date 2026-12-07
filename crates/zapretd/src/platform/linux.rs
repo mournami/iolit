@@ -24,7 +24,8 @@ use tokio::{
     sync::{Mutex, watch},
 };
 
-pub fn entry() -> Result<()> {
+/// `web`: also serve the browser interface (`zapretd --web`, routers).
+pub fn entry(web: bool) -> Result<()> {
     if euid()? != 0 {
         bail!("Служба Iolit работает только от root. Установите её через install.sh.");
     }
@@ -37,7 +38,7 @@ pub fn entry() -> Result<()> {
             tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
             let _ = tx.send(true);
         });
-        run(rx).await
+        run(rx, web).await
     })
 }
 
@@ -130,7 +131,7 @@ pub fn cleanup() -> Result<()> {
     Ok(())
 }
 
-async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
+async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     // Executable paths come only from the installed program folder.
     let install = install_dir()?;
     let data = PathBuf::from(zapret_core::LINUX_DATA);
@@ -184,6 +185,19 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
         operations: operations.clone(),
         telegram,
     });
+    if web {
+        // Without the browser interface the router is still managed over SSH.
+        if let Err(e) = crate::web::serve(
+            daemon.clone(),
+            &install.join("web"),
+            &controller.lock().await.data.clone(),
+            shutdown.clone(),
+        )
+        .await
+        {
+            eprintln!("Веб-интерфейс не запущен: {e:#}");
+        }
+    }
     let listener = bind_socket()?;
     eprintln!("Служба Iolit {} запущена", zapret_core::VERSION);
     loop {

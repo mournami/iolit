@@ -11,3 +11,6 @@ pub mod service;
 pub mod telegram;
 pub mod updater;
 pub mod vpn;
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod web;
