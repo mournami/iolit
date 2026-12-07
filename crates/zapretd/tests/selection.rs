@@ -672,6 +672,28 @@ async fn first_of_equally_doubtful_strategies_is_started_again() {
     assert_eq!(backend.active, "candidate-1");
 }
 
+struct VpnProbes;
+impl Probes for VpnProbes {
+    async fn run(&self) -> Vec<ProbeResult> {
+        panic!("nothing is checked through a VPN")
+    }
+    fn vpn(&self) -> Option<String> {
+        Some("WireGuard Tunnel".into())
+    }
+}
+
+#[tokio::test]
+async fn selection_through_a_vpn_changes_nothing() {
+    let (data, backend, state, _) = setup(true, &[], 0);
+    let error = selector::auto_select(&state, &backend, &VpnProbes, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("WireGuard Tunnel"), "{error}");
+    assert!(backend.lock().await.events.is_empty());
+    assert!(!data.path().join("selection-recovery.json").exists());
+}
+
 struct StalledProbes;
 impl Probes for StalledProbes {
     async fn run(&self) -> Vec<ProbeResult> {

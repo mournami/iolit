@@ -10,3 +10,4 @@ pub mod selector;
 pub mod service;
 pub mod telegram;
 pub mod updater;
+pub mod vpn;

@@ -118,6 +118,13 @@ impl<E: Engine> Controller<E> {
         warnings.extend(self.warning.clone());
         warnings.extend(self.targets_warning.clone());
         warnings.extend(self.youtube_warning.clone());
+        if state.running
+            && let Some(tunnel) = crate::vpn::active()
+        {
+            warnings.push(format!(
+                "Интернет идёт через VPN ({tunnel}). Обход на такой трафик не действует и может мешать VPN: оставьте включённым что-то одно."
+            ));
+        }
         Ok(ServiceStatus {
             installed: true,
             running: state.running,
@@ -473,7 +480,9 @@ impl<E: Engine + 'static> Daemon<E> {
                     })?;
                     let controller = &mut *self.controller.lock().await;
                     controller.enable().await?;
-                    controller.take_first_selection()?
+                    // Through a VPN there is nothing to select by; the
+                    // first enable without one does it.
+                    crate::vpn::active().is_none() && controller.take_first_selection()?
                 };
                 if select {
                     // Selection restores this enabled state if nothing works.

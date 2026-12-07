@@ -93,7 +93,8 @@ pub async fn tick<B: Backend, P: Probes>(
         monitor.forget();
     }
     let status = backend.lock().await.status()?;
-    if !status.running {
+    // Through a VPN the checks say nothing about the strategy.
+    if !status.running || probes.vpn().is_some() {
         monitor.forget();
         *state.health.lock().await = Health::default();
         return Ok(());

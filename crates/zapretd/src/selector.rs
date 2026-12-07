@@ -39,6 +39,10 @@ pub trait Probes: Send + Sync {
     fn thorough(&self) -> impl Future<Output = Vec<ProbeResult>> + Send {
         async { Vec::new() }
     }
+    /// The VPN tunnel the checks would go through, if any.
+    fn vpn(&self) -> Option<String> {
+        None
+    }
     /// What the checks test; tells selection which profiles each depends on.
     fn targets(&self) -> TargetList {
         TargetList::built_in()
@@ -54,6 +58,9 @@ impl Probes for NetworkProbes {
     }
     async fn thorough(&self) -> Vec<ProbeResult> {
         zapret_core::probe::thorough().await
+    }
+    fn vpn(&self) -> Option<String> {
+        crate::vpn::active()
     }
     fn targets(&self) -> TargetList {
         self.targets.clone()
@@ -139,6 +146,11 @@ pub async fn auto_select<B: Backend, P: Probes>(
     let original = backend.lock().await.status()?;
     if focus.is_some() && !original.running {
         anyhow::bail!("Включите обход, чтобы починить отдельный сервис");
+    }
+    if let Some(tunnel) = probes.vpn() {
+        anyhow::bail!(
+            "Включён VPN ({tunnel}): через него подбор ничего не покажет. Выключите VPN и запустите подбор снова."
+        );
     }
     let targets = probes.targets();
     let catalog = backend.lock().await.strategies()?;

@@ -103,6 +103,7 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
                 )
             },
         ),
+        crate::doctor::vpn(&f.service),
     ];
     if let Some(ok) = f.service.dns {
         checks.push(check("DNS", ok,

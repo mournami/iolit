@@ -427,6 +427,43 @@ mod imp {
         Ok(adapters)
     }
 
+    pub fn internet_adapter() -> Option<(u32, String)> {
+        let mut index = 0u32;
+        // The route Windows would take to a public address; nothing is sent.
+        let destination = u32::from_ne_bytes([1, 1, 1, 1]);
+        if unsafe { GetBestInterface(destination, &mut index) } != 0 {
+            return None;
+        }
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+        let mut size = 16 * 1024u32;
+        let mut buffer: Vec<u64>;
+        loop {
+            buffer = vec![0u64; size as usize / 8 + 1];
+            let status = unsafe {
+                GetAdaptersAddresses(
+                    0,
+                    flags,
+                    std::ptr::null(),
+                    buffer.as_mut_ptr().cast(),
+                    &mut size,
+                )
+            };
+            match status {
+                0 => break,
+                111 => continue,
+                _ => return None,
+            }
+        }
+        let mut next = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while let Some(a) = unsafe { next.as_ref() } {
+            next = a.Next;
+            if unsafe { a.Anonymous1.Anonymous.IfIndex } == index {
+                return Some((a.IfType, unsafe { pwstr(a.Description) }));
+            }
+        }
+        None
+    }
+
     /// Adapter names with the raw bytes of their first gateway address: a
     /// new Wi-Fi network changes the gateway even on the same adapter.
     pub fn signature() -> Option<String> {
@@ -598,6 +635,13 @@ pub fn network_signature() -> Option<String> {
     return imp::signature();
     #[cfg(not(windows))]
     None
+}
+
+/// Interface type and description of the adapter that traffic to the internet
+/// leaves through, for `crate::vpn`.
+#[cfg(windows)]
+pub(crate) fn internet_adapter() -> Option<(u32, String)> {
+    imp::internet_adapter()
 }
 
 /// Whether the system resolver finds `name` now; for Doctor. `None` where
