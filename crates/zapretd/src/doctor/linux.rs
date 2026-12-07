@@ -30,6 +30,7 @@ pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         && root.join("strategies.json").is_file();
     facts.dns = crate::secure_dns::system_resolves("www.youtube.com", super::DNS_WAIT);
+    facts.vpn = crate::vpn::active().map(|v| v.tunnel);
     let queues = fs::read_to_string("/proc/net/netfilter/nfnetlink_queue");
     let tables = Command::new("nft").args(["-j", "list", "tables"]).output();
     let tables = tables

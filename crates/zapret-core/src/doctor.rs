@@ -23,6 +23,8 @@ pub struct Facts {
     /// Whether the system resolver found the YouTube address; `None`: not checked.
     pub dns: Option<bool>,
     pub secure_dns: SecureDns,
+    /// The VPN tunnel that carries the internet connection.
+    pub vpn: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +83,7 @@ pub fn checks(f: &Facts) -> Vec<DoctorCheck> {
         checks.push(driver);
     }
     checks.push(conflicts(f));
+    checks.push(vpn(f));
     if let Some(dns) = dns(f) {
         checks.push(dns);
     }
@@ -205,6 +208,24 @@ fn conflicts(f: &Facts) -> DoctorCheck {
     check("Другие программы обхода", true, "Не найдены")
 }
 
+const VPN_NOTE_START: &str = "Интернет идёт через VPN";
+
+/// What the bypass does while a VPN carries the internet connection.
+pub fn vpn_note(tunnel: &str) -> String {
+    format!(
+        "{VPN_NOTE_START} ({tunnel}). Обход не трогает трафик VPN и работает для того, что идёт \
+         мимо него: например, для программ и сайтов, исключённых из VPN. Проверки и подбор \
+         идут мимо VPN."
+    )
+}
+
+pub(crate) fn vpn(f: &Facts) -> DoctorCheck {
+    match &f.vpn {
+        None => check("VPN", true, "Не обнаружен"),
+        Some(tunnel) => check("VPN", true, vpn_note(tunnel)),
+    }
+}
+
 fn dns(f: &Facts) -> Option<DoctorCheck> {
     let resolves = f.dns?;
     let provider = f.secure_dns.provider.as_deref().unwrap_or("публичный DNS");
@@ -279,6 +300,7 @@ mod tests {
             services: vec![],
             dns: Some(true),
             secure_dns: SecureDns::default(),
+            vpn: None,
         }
     }
 
@@ -290,7 +312,7 @@ mod tests {
     fn healthy_computer_passes_every_check() {
         let checks = checks(&healthy());
         assert!(checks.iter().all(|c| c.ok), "{checks:?}");
-        assert_eq!(checks.len(), 6);
+        assert_eq!(checks.len(), 7);
     }
 
     #[test]
@@ -359,6 +381,16 @@ mod tests {
         // No DNS fact (not Windows): no DNS row.
         off.dns = None;
         assert!(super::checks(&off).iter().all(|c| c.name != "DNS"));
+    }
+
+    #[test]
+    fn vpn_is_reported_with_its_adapter() {
+        let mut f = healthy();
+        f.vpn = Some("WireGuard Tunnel".into());
+        let checks = checks(&f);
+        let vpn = find(&checks, "VPN");
+        assert!(vpn.ok, "the bypass works next to a VPN");
+        assert!(vpn.detail.as_deref().unwrap().contains("WireGuard Tunnel"));
     }
 
     #[test]

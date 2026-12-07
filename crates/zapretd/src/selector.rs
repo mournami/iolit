@@ -1,5 +1,5 @@
 //! Selection moved from the Tauri client; rounds and rollback retain their order.
-use crate::operation::OperationManager;
+use crate::{operation::OperationManager, vpn::Vpn};
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,10 +10,17 @@ use tokio::{sync::Mutex, time::Duration};
 use zapret_core::{ProbeResult, ServiceStatus, Strategy, composite, targets::TargetList};
 
 /// No new candidate starts after this. One more candidate (engine start up to
-/// 7 s, a round up to 7 s) and the two final rounds of the chosen strategy fit
-/// in the rest, so selection ends within 3 minutes, the phase 1 target. With 22
-/// Flowseal strategies and every check stalled, the list would take about 3:15.
+/// 7 s, a round up to 7 s) and what follows it (the two final rounds of a
+/// composite, or the confirmation, the strict checks of up to 10 s and one
+/// restart) fit in the rest, so selection ends within 3 minutes, the phase 1
+/// target. With 22 Flowseal strategies and every check stalled, the list would
+/// take about 3:15.
 pub const CANDIDATE_DEADLINE: Duration = Duration::from_secs(140);
+
+/// How many strategies may pass the checks and fail the strict ones before
+/// selection settles for the best of them: some failures (a service blocked by
+/// address) no strategy can fix.
+const DOUBTFUL_LIMIT: usize = 6;
 
 pub trait Backend: Send {
     fn status(&mut self) -> Result<ServiceStatus>;
@@ -23,10 +30,24 @@ pub trait Backend: Send {
     fn set_strategy(&mut self, id: &str) -> impl Future<Output = Result<()>> + Send;
     /// Store (or remove) the strategy selection assembled from several.
     fn set_composite(&mut self, composite: Option<Strategy>) -> Result<()>;
+    /// Restart the running engine if VPN tunnels came or went since it
+    /// started, so it leaves the new ones alone; true if it did.
+    fn refresh_tunnels(&mut self) -> impl Future<Output = Result<bool>> + Send {
+        async { Ok(false) }
+    }
 }
 
 pub trait Probes: Send + Sync {
     fn run(&self) -> impl Future<Output = Vec<ProbeResult>> + Send;
+    /// Stricter checks for a strategy that passed `run` twice: a browser can
+    /// still fail where small requests succeed. Empty means nothing to add.
+    fn thorough(&self) -> impl Future<Output = Vec<ProbeResult>> + Send {
+        async { Vec::new() }
+    }
+    /// The VPN that carries the internet connection, if any.
+    fn vpn(&self) -> Option<Vpn> {
+        None
+    }
     /// What the checks test; tells selection which profiles each depends on.
     fn targets(&self) -> TargetList {
         TargetList::built_in()
@@ -38,7 +59,13 @@ pub struct NetworkProbes {
 }
 impl Probes for NetworkProbes {
     async fn run(&self) -> Vec<ProbeResult> {
-        zapret_core::probe::run(&self.targets).await
+        zapret_core::probe::run(&self.targets, &crate::vpn::route()).await
+    }
+    async fn thorough(&self) -> Vec<ProbeResult> {
+        zapret_core::probe::thorough(&crate::vpn::route()).await
+    }
+    fn vpn(&self) -> Option<Vpn> {
+        crate::vpn::active()
     }
     fn targets(&self) -> TargetList {
         self.targets.clone()
@@ -79,6 +106,16 @@ struct Round {
     passed: BTreeSet<String>,
 }
 
+/// A candidate that passed every check twice but not the strict ones.
+struct Doubtful {
+    id: String,
+    name: String,
+    results: Vec<ProbeResult>,
+    /// Strict checks it passed.
+    score: usize,
+    failed: Vec<String>,
+}
+
 /// Start `id` and wait until the engine runs; the reason on failure.
 async fn try_start<B: Backend>(backend: &Arc<Mutex<B>>, id: &str) -> Result<()> {
     backend.lock().await.disable()?;
@@ -115,6 +152,16 @@ pub async fn auto_select<B: Backend, P: Probes>(
     if focus.is_some() && !original.running {
         anyhow::bail!("Включите обход, чтобы починить отдельный сервис");
     }
+    let vpn = probes.vpn();
+    if let Some(Vpn {
+        tunnel,
+        around: None,
+    }) = &vpn
+    {
+        anyhow::bail!(
+            "Интернет идёт через VPN ({tunnel}), а другого пути в интернет не найдено: через VPN подбор ничего не покажет. Выключите VPN на время подбора."
+        );
+    }
     let targets = probes.targets();
     let catalog = backend.lock().await.strategies()?;
     // The previous composite comes back if this selection is rolled back.
@@ -137,6 +184,8 @@ pub async fn auto_select<B: Backend, P: Probes>(
     let mut stopped_after: Option<usize> = None;
     // Checks that nothing made pass, for the final notice.
     let mut unhelped: Vec<String> = Vec::new();
+    // Strict checks the chosen strategy failed, when none passed them all.
+    let mut shortfall: Vec<String> = Vec::new();
     // Always roll back on cancellation, failed probes, or a service/IPC error.
     let outcome = async {
         // Full selection starts from no bypass; a repair from the strategy
@@ -159,6 +208,16 @@ pub async fn auto_select<B: Backend, P: Probes>(
         // that fixes YouTube could be kept although it broke the plain
         // internet check (`www.gstatic.com` is on the Google list).
         let keep: BTreeSet<String> = passed(&baseline);
+        // Past a VPN not even the plain checks pass: it blocks traffic
+        // outside the tunnel (a kill switch).
+        if let Some(vpn) = &vpn
+            && keep.is_empty()
+        {
+            anyhow::bail!(
+                "VPN ({}) не пускает соединения мимо себя, поэтому проверить обход нельзя. Выключите VPN на время подбора или разрешите в нём трафик вне туннеля.",
+                vpn.tunnel
+            );
+        }
         // Checks that fail now: what selection has to fix.
         let needed: BTreeSet<String> = baseline
             .iter()
@@ -178,6 +237,7 @@ pub async fn auto_select<B: Backend, P: Probes>(
         let mut rounds: Vec<Round> = Vec::new();
         // First candidate that made each needed check pass.
         let mut winners: BTreeMap<String, String> = BTreeMap::new();
+        let mut doubtful: Vec<Doubtful> = Vec::new();
         for (index, s) in candidates.iter().enumerate() {
             if state.cancelled.load(Ordering::Acquire) {
                 return Ok(None);
@@ -208,9 +268,30 @@ pub async fn auto_select<B: Backend, P: Probes>(
             if first_pass && !state.cancelled.load(Ordering::Acquire) {
                 let confirmation = probes.run().await;
                 let all = confirmation.iter().all(|r| r.ok);
-                state.operation.lock().await.results = confirmation;
+                state.operation.lock().await.results = confirmation.clone();
                 if all {
-                    return Ok::<_, anyhow::Error>(Some(s.id.clone()));
+                    state.operation.lock().await.stage =
+                        format!("Проверяем {} как в браузере", s.name);
+                    let strict = probes.thorough().await;
+                    let failed: Vec<String> = strict
+                        .iter()
+                        .filter(|r| !r.ok)
+                        .map(|r| r.name.clone())
+                        .collect();
+                    if failed.is_empty() {
+                        return Ok::<_, anyhow::Error>(Some(s.id.clone()));
+                    }
+                    doubtful.push(Doubtful {
+                        id: s.id.clone(),
+                        name: s.name.clone(),
+                        results: confirmation,
+                        score: strict.len() - failed.len(),
+                        failed,
+                    });
+                    if doubtful.len() == DOUBTFUL_LIMIT {
+                        break;
+                    }
+                    continue;
                 }
             }
             for check in needed.intersection(&ok) {
@@ -226,11 +307,28 @@ pub async fn auto_select<B: Backend, P: Probes>(
                 .iter()
                 .all(|c| winners.contains_key(c) && !targets.slots(c).is_empty());
             let distinct: BTreeSet<_> = winners.values().collect();
-            if composable && (distinct.len() > 1 || focus.is_some()) {
+            // A strategy that passed everything by itself beats a composite.
+            if doubtful.is_empty() && composable && (distinct.len() > 1 || focus.is_some()) {
                 break;
             }
         }
-        if state.cancelled.load(Ordering::Acquire) || winners.is_empty() {
+        if state.cancelled.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        // Nothing passed the strict checks: the one that passed the most of
+        // them, the first among equals.
+        let top = doubtful.iter().map(|d| d.score).max();
+        if let Some(best) = doubtful.into_iter().find(|d| Some(d.score) == top) {
+            state.operation.lock().await.stage = format!("Включаем {}", best.name);
+            if let Err(e) = try_start(backend, &best.id).await {
+                skipped.push(format!("{} ({})", best.name, first_line(&e)));
+                return Ok(None);
+            }
+            state.operation.lock().await.results = best.results;
+            shortfall = best.failed;
+            return Ok(Some(best.id));
+        }
+        if winners.is_empty() {
             return Ok(None);
         }
         // Nobody passed everything: best strategy as the base, each check's
@@ -322,6 +420,18 @@ pub async fn auto_select<B: Backend, P: Probes>(
             }
             let mut notes = vec![took];
             notes.extend(limit.clone());
+            if let Some(vpn) = &vpn {
+                notes.push(format!(
+                    "Проверки шли мимо VPN ({}), напрямую через сетевой адаптер.",
+                    vpn.tunnel
+                ));
+            }
+            if !shortfall.is_empty() {
+                notes.push(format!(
+                    "Дополнительную проверку «как в браузере» не прошла ни одна из стратегий, выбрана лучшая (не прошло: {}). Если что-то не открывается, выберите другую вручную.",
+                    shortfall.join(", ")
+                ));
+            }
             if !unhelped.is_empty() {
                 notes.push(format!(
                     "Не помогла ни одна стратегия: {}. Возможно, блокировка по адресу, обход её не снимает.",

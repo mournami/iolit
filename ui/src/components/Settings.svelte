@@ -78,6 +78,17 @@
     selected = app.service?.strategy ?? '';
   });
 
+  // Absent when the strategy bundle has no YouTube video modes.
+  const youtube = $derived(app.data?.youtube_ws);
+  let youtubeMode = $state('');
+  $effect(() => {
+    youtubeMode = youtube?.mode ?? '';
+  });
+  function youtubeLabel(id: string) {
+    const name = id === 'disabled' ? 'Выключен' : id;
+    return id === youtube?.default ? `${name} (по умолчанию)` : name;
+  }
+
   const themes: { id: ThemeChoice; label: string; icon: string }[] = [
     { id: 'dark', label: 'Тёмная', icon: 'moon' },
     { id: 'light', label: 'Светлая', icon: 'sun' },
@@ -125,6 +136,28 @@
           <Icon name="chevron" size={15} />
         </span>
       </div>
+      {#if youtube}
+        <div class="row">
+          <div>
+            <h2 class="row-k" id="youtube-label">Режим видео YouTube</h2>
+            <p class="row-d">Если сайт открывается, а видео не играет, попробуйте другой режим. Действует на все стратегии.</p>
+          </div>
+          <span class="select">
+            <select
+              class="mono"
+              aria-labelledby="youtube-label"
+              bind:value={youtubeMode}
+              disabled={!app.installed || app.busy}
+              onchange={() => app.setYoutubeWs(youtubeMode)}
+            >
+              {#each youtube.modes as id (id)}
+                <option value={id}>{youtubeLabel(id)}</option>
+              {/each}
+            </select>
+            <Icon name="chevron" size={15} />
+          </span>
+        </div>
+      {/if}
       <div class="row">
         <div>
           <h2 class="row-k">После перезапуска компьютера</h2>

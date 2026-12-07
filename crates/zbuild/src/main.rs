@@ -11,7 +11,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use zapret_core::{bundle::extract_tar_gz, compiler, targets};
+use zapret_core::{bundle::extract_tar_gz, compiler, targets, youtube_ws};
 
 const USAGE: &str = "usage:
   zbuild prepare-windows [--root DIR] [--flowseal-url URL --flowseal-sha256 HEX]
@@ -206,9 +206,14 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
             .open(target.join("lists").join(name))?;
     }
 
-    let catalog = compile_strategies(&source)?;
-    for strategy in &catalog {
-        for arg in &strategy.arguments {
+    let (catalog, youtube) = compile_strategies(&source)?;
+    let variants = youtube.iter().flat_map(|y| &y.modes);
+    for arguments in catalog
+        .iter()
+        .map(|s| &s.arguments)
+        .chain(variants.flat_map(|m| [&m.options, &m.profile]))
+    {
+        for arg in arguments {
             if let Some((_, _, file)) = zapret_core::strategy::bundle_file(arg)
                 && !target.join(file).is_file()
             {
@@ -220,6 +225,9 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
         target.join("strategies.json"),
         compiler::catalog_json(&catalog)?,
     )?;
+    if let Some(youtube) = &youtube {
+        write_youtube_ws(&target, youtube)?;
+    }
     // Checks travel with the strategies and are signed with them.
     let targets = fs::read(root.join("resources").join(targets::FILE))?;
     targets::TargetList::parse(&targets).context("resources/targets.json")?;
@@ -259,7 +267,20 @@ fn flowseal_archive(root: &Path, source: Option<(&str, &str)>) -> Result<PathBuf
     Ok(archive)
 }
 
-fn compile_strategies(source: &Path) -> Result<Vec<zapret_core::Strategy>> {
+/// The other "YouTube WS" modes travel with the strategies and are signed
+/// with them.
+fn write_youtube_ws(runtime: &Path, modes: &youtube_ws::Modes) -> Result<()> {
+    fs::write(
+        runtime.join(youtube_ws::FILE),
+        serde_json::to_string_pretty(modes)? + "\n",
+    )?;
+    Ok(())
+}
+
+/// The catalog and, for Flowseal 2.0, the "YouTube WS" modes.
+fn compile_strategies(
+    source: &Path,
+) -> Result<(Vec<zapret_core::Strategy>, Option<youtube_ws::Modes>)> {
     let mut batches = Vec::new();
     for entry in fs::read_dir(source)? {
         let entry = entry?;
@@ -274,12 +295,13 @@ fn compile_strategies(source: &Path) -> Result<Vec<zapret_core::Strategy>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
         Err(e) => return Err(e.into()),
     };
-    compiler::compile_catalog_with(
+    let catalog = compiler::compile_catalog_with(
         batches
             .iter()
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
         &service,
-    )
+    )?;
+    Ok((catalog, service.youtube_ws_modes()?))
 }
 
 /// Reuse a cached archive if present; the digest is always checked.

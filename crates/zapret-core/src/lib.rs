@@ -1,4 +1,6 @@
 pub mod app_update;
+#[cfg(feature = "network")]
+mod browser_tls;
 pub mod bundle;
 pub mod compiler;
 pub mod composite;
@@ -11,6 +13,7 @@ pub mod probe;
 pub mod redact;
 pub mod strategy;
 pub mod targets;
+pub mod youtube_ws;
 
 pub mod api;
 pub use api::*;

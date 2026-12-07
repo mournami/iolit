@@ -221,6 +221,33 @@
           ]
         },
         {
+          "description": "One of the modes in `Snapshot::youtube_ws`: how the engine handles\nvideo from `googlevideo.com`, in every strategy. Kept across restarts.",
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode"
+              ]
+            },
+            "cmd": {
+              "type": "string",
+              "const": "set_youtube_ws"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cmd",
+            "args"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "cmd": {
@@ -857,6 +884,18 @@
         },
         "version": {
           "type": "string"
+        },
+        "youtube_ws": {
+          "description": "`None` when the active bundle has no YouTube video modes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/YoutubeWsStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -971,6 +1010,31 @@
         "websocket",
         "direct",
         "failed"
+      ]
+    },
+    "YoutubeWsStatus": {
+      "description": "Flowseal's \"YouTube WS\" switch, see `SetYoutubeWs`.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "The mode of a fresh installation.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "The mode in use.",
+          "type": "string"
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "mode",
+        "default",
+        "modes"
       ]
     }
   }

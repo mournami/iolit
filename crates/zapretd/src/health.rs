@@ -20,6 +20,9 @@ use zapret_core::Health;
 pub const INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// How often the network is looked at.
 pub const POLL: Duration = Duration::from_secs(30);
+/// How often VPN tunnels are looked for: until the engine restarts, it still
+/// touches a new tunnel's traffic.
+pub const TUNNEL_POLL: Duration = Duration::from_secs(5);
 /// Second look at a failing check before reporting it.
 pub const RECHECK: Duration = Duration::from_secs(30);
 
@@ -93,7 +96,8 @@ pub async fn tick<B: Backend, P: Probes>(
         monitor.forget();
     }
     let status = backend.lock().await.status()?;
-    if !status.running {
+    // Through a VPN the checks say nothing about the strategy.
+    if !status.running || probes.vpn().is_some_and(|v| v.around.is_none()) {
         monitor.forget();
         *state.health.lock().await = Health::default();
         return Ok(());
@@ -133,11 +137,20 @@ pub async fn run<B: Backend + 'static, P: Probes + 'static>(
     monitor.due(Instant::now(), crate::secure_dns::network_signature());
     // Instant cannot go below boot time, and the service starts at boot.
     monitor.last = Instant::now().checked_sub(INTERVAL - Duration::from_secs(60));
+    let mut looked = Instant::now();
     loop {
         tokio::select! {
-            _ = tokio::time::sleep(POLL) => {}
+            _ = tokio::time::sleep(TUNNEL_POLL) => {}
             _ = shutdown.changed() => return,
         }
+        // Not during an operation: selection starts and stops the engine itself.
+        if let Ok(_gate) = state.gate.try_lock() {
+            let _ = backend.lock().await.refresh_tunnels().await;
+        }
+        if looked.elapsed() < POLL {
+            continue;
+        }
+        looked = Instant::now();
         if monitor.due(Instant::now(), crate::secure_dns::network_signature()) {
             let probes = probes(&mut *backend.lock().await);
             let _ = tick(&mut monitor, &state, &backend, &probes, RECHECK).await;

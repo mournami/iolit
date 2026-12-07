@@ -12,7 +12,7 @@ use std::{
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
-use zapret_core::{composite, strategy, targets::TargetList};
+use zapret_core::{composite, strategy, targets::TargetList, youtube_ws};
 
 /// Starts the engine with `mode` before the strategy's arguments and waits
 /// until it exits or, if given, `done` appears in its output. Returns the exit status
@@ -122,6 +122,24 @@ fn run(root: &Path, data: &Path, s: &zapret_core::Strategy, run: usize) {
     );
 }
 
+/// The filter that keeps the engine off VPN tunnels must compile in WinDivert
+/// itself, which `--intercept=0` never asks. The extra condition names no
+/// existing interface, so the runner's traffic is not captured.
+fn tunnel_filter_opens_windivert(root: &Path, data: &Path, s: &zapret_core::Strategy) {
+    eprintln!(
+        "tunnels on this runner: {:?}",
+        zapretd::vpn::windows_filter()
+    );
+    let filter = zapretd::vpn::tunnel_filter(&[4_000_000, 4_000_001]).unwrap();
+    let mode = format!("--wf-raw-filter={filter} and ifIdx==4000002");
+    let started = "windivert initialized. capture is started.";
+    let (status, text) = attempt(root, data, s, "tunnels", &mode, Some(started));
+    assert!(
+        text.contains(started) && status.is_none(),
+        "tunnel filter: exit {status:?}:\n{text}"
+    );
+}
+
 #[test]
 #[ignore = "needs IOLIT_WINWS2_RUNTIME, a Flowseal 2.x runtime prepared by zbuild"]
 fn every_flowseal_2_strategy_and_composite_starts_winws2() {
@@ -172,8 +190,23 @@ fn every_flowseal_2_strategy_and_composite_starts_winws2() {
         }
     }
     assert!(composites > 0);
+    // Every other YouTube video mode, on the base strategy.
+    let modes = youtube_ws::Modes::load(&root)
+        .unwrap()
+        .expect("youtube-ws.json");
+    let mut switched = 0;
+    for mode in modes.modes.iter().filter(|m| m.id != modes.default) {
+        let mut s = modes.apply(find("general"), &mode.id).unwrap();
+        assert_ne!(s.arguments, find("general").arguments, "{}", mode.id);
+        s.description = format!("YouTube video mode {}", mode.id);
+        runs += 1;
+        run(&root, data.path(), &s, runs);
+        switched += 1;
+    }
+    assert!(switched > 0);
+    tunnel_filter_opens_windivert(&root, data.path(), find("general"));
     eprintln!(
-        "{} strategies and {composites} composites started",
+        "{} strategies, {composites} composites and {switched} YouTube modes started",
         catalog.len()
     );
 }

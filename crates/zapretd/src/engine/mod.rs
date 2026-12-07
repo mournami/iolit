@@ -29,6 +29,11 @@ pub trait Engine: Send {
     fn domains_changed(&mut self, _: &Path) -> Result<()> {
         Ok(())
     }
+    /// The running engine left out other VPN tunnels than there are now: it
+    /// needs a restart to leave the new ones alone.
+    fn tunnels_changed(&mut self) -> bool {
+        false
+    }
     fn cleanup(&mut self) -> Result<()>;
 }
 

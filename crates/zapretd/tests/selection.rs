@@ -9,6 +9,7 @@ use zapret_core::{ProbeResult, ServiceStatus, Strategy};
 use zapretd::{
     operation::{Mode, OperationManager},
     selector::{self, Backend, Probes},
+    vpn::Vpn,
 };
 
 struct FakeBackend {
@@ -583,6 +584,177 @@ async fn repair_that_breaks_a_working_service_is_rolled_back() {
 }
 
 /// Every round waits for the check timeout, as with a DPI stall.
+/// Without bypass the check fails, with any strategy it passes; what the
+/// strict checks say depends on the strategy.
+struct StrictProbes {
+    backend: Arc<Mutex<FakeBackend>>,
+    /// Strict results per strategy; one not listed passes both.
+    strict: Vec<(&'static str, [bool; 2])>,
+}
+fn result(id: &str, ok: bool) -> ProbeResult {
+    ProbeResult {
+        id: id.into(),
+        name: id.into(),
+        protocol: "TCP".into(),
+        ok,
+        latency_ms: 1,
+        detail: String::new(),
+        warning: None,
+    }
+}
+impl Probes for StrictProbes {
+    async fn run(&self) -> Vec<ProbeResult> {
+        vec![result("test", self.backend.lock().await.running)]
+    }
+    async fn thorough(&self) -> Vec<ProbeResult> {
+        let active = self.backend.lock().await.active.clone();
+        let ok = self
+            .strict
+            .iter()
+            .find(|(id, _)| *id == active)
+            .map_or([true; 2], |(_, ok)| *ok);
+        vec![result("video", ok[0]), result("page", ok[1])]
+    }
+}
+
+async fn strict_selection(
+    strict: Vec<(&'static str, [bool; 2])>,
+) -> (Arc<Mutex<FakeBackend>>, Arc<OperationManager>) {
+    let (_data, backend, state, _) = setup(false, &[], 0);
+    let probes = StrictProbes {
+        backend: backend.clone(),
+        strict,
+    };
+    selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap();
+    (backend, state)
+}
+
+#[tokio::test]
+async fn green_strategy_that_fails_the_strict_checks_is_passed_over() {
+    let (backend, state) = strict_selection(vec![("candidate-1", [false, true])]).await;
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner.as_deref(), Some("candidate-2"));
+    assert!(!op.notice.as_ref().unwrap().contains("как в браузере"));
+    assert_eq!(backend.lock().await.active, "candidate-2");
+}
+
+#[tokio::test]
+async fn best_green_strategy_is_kept_when_none_passes_the_strict_checks() {
+    let (backend, state) = strict_selection(vec![
+        ("candidate-1", [false, false]),
+        ("candidate-2", [false, true]),
+    ])
+    .await;
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner.as_deref(), Some("candidate-2"));
+    let notice = op.notice.as_ref().unwrap();
+    assert!(notice.contains("(не прошло: video)"), "{notice}");
+    assert_eq!(op.results.len(), 1, "only the shown checks are reported");
+    let backend = backend.lock().await;
+    assert!(backend.running);
+    assert_eq!(backend.active, "candidate-2");
+}
+
+#[tokio::test]
+async fn first_of_equally_doubtful_strategies_is_started_again() {
+    let (backend, state) = strict_selection(vec![
+        ("candidate-1", [true, false]),
+        ("candidate-2", [false, true]),
+    ])
+    .await;
+    assert_eq!(
+        state.operation.lock().await.winner.as_deref(),
+        Some("candidate-1")
+    );
+    let backend = backend.lock().await;
+    assert!(backend.running);
+    assert_eq!(backend.active, "candidate-1");
+}
+
+struct VpnProbes;
+impl Probes for VpnProbes {
+    async fn run(&self) -> Vec<ProbeResult> {
+        panic!("nothing is checked through a VPN")
+    }
+    fn vpn(&self) -> Option<Vpn> {
+        Some(Vpn {
+            tunnel: "WireGuard Tunnel".into(),
+            around: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn selection_through_a_vpn_changes_nothing() {
+    let (data, backend, state, _) = setup(true, &[], 0);
+    let error = selector::auto_select(&state, &backend, &VpnProbes, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("WireGuard Tunnel"), "{error}");
+    assert!(backend.lock().await.events.is_empty());
+    assert!(!data.path().join("selection-recovery.json").exists());
+}
+
+/// A VPN the checks can go past; with a kill switch nothing passes there.
+struct AroundProbes {
+    backend: Arc<Mutex<FakeBackend>>,
+    kill_switch: bool,
+}
+impl Probes for AroundProbes {
+    async fn run(&self) -> Vec<ProbeResult> {
+        let running = self.backend.lock().await.running;
+        vec![
+            result("internet", !self.kill_switch),
+            result("test", running && !self.kill_switch),
+        ]
+    }
+    fn vpn(&self) -> Option<Vpn> {
+        Some(Vpn {
+            tunnel: "sing-tun Tunnel".into(),
+            around: Some(zapret_core::probe::Route::Source(
+                std::net::Ipv4Addr::new(192, 0, 2, 5).into(),
+            )),
+        })
+    }
+}
+
+#[tokio::test]
+async fn selection_goes_past_a_vpn_and_says_so() {
+    let (_data, backend, state, _) = setup(false, &[], 0);
+    let probes = AroundProbes {
+        backend: backend.clone(),
+        kill_switch: false,
+    };
+    selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap();
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner.as_deref(), Some("candidate-1"));
+    let notice = op.notice.as_deref().unwrap();
+    assert!(notice.contains("мимо VPN (sing-tun Tunnel)"), "{notice}");
+}
+
+#[tokio::test]
+async fn vpn_kill_switch_stops_selection_and_restores() {
+    let (data, backend, state, _) = setup(true, &[], 0);
+    let probes = AroundProbes {
+        backend: backend.clone(),
+        kill_switch: true,
+    };
+    let error = selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("не пускает соединения мимо себя"), "{error}");
+    let backend = backend.lock().await;
+    assert!(backend.running);
+    assert_eq!(backend.active, "original");
+    assert!(!data.path().join("selection-recovery.json").exists());
+}
+
 struct StalledProbes;
 impl Probes for StalledProbes {
     async fn run(&self) -> Vec<ProbeResult> {

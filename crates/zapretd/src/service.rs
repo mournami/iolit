@@ -8,14 +8,20 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
-use zapret_core::{VERSION, api::*, strategy, targets::TargetList};
+use zapret_core::{VERSION, api::*, strategy, targets::TargetList, youtube_ws};
 
 /// The writable user list; strategies get it in place of `list-general-user.txt`.
 const USER_DOMAINS: &str = "user-domains.txt";
 /// Strategy assembled by selection from several bundle strategies.
 const COMPOSITE: &str = "composite.json";
+/// The user's YouTube video mode, if it is not the bundle's default.
+const YOUTUBE_WS: &str = "youtube-ws";
 /// Written once the first enable has started a selection, so it never repeats.
 const FIRST_SELECTION: &str = "first-selection";
+/// The engine (winws or winws2) the saved strategy was chosen for. Flowseal
+/// 2.0 kept the 1.x strategy names for different strategies, so a choice made
+/// for the other engine (or before this file existed) is selected again.
+const STRATEGY_ENGINE: &str = "strategy-engine";
 
 pub struct Controller<E: Engine> {
     pub(crate) root: PathBuf,
@@ -27,6 +33,11 @@ pub struct Controller<E: Engine> {
     pub(crate) targets: TargetList,
     /// Why the bundle's checks were not loaded, shown until the bundle changes.
     targets_warning: Option<String>,
+    /// YouTube video modes of the active bundle, see `zapret_core::youtube_ws`.
+    youtube: Option<youtube_ws::Modes>,
+    youtube_warning: Option<String>,
+    /// The mode the user picked; kept even while a bundle lacks it.
+    youtube_choice: Option<String>,
     pub(crate) warning: Option<String>,
     pub bundle: BundleStatus,
 }
@@ -43,6 +54,10 @@ impl<E: Engine> Controller<E> {
             .id
             .clone();
         let (targets, targets_warning) = load_targets(&root);
+        let (youtube, youtube_warning) = load_youtube(&root);
+        let youtube_choice = std::fs::read_to_string(data.join(YOUTUBE_WS))
+            .ok()
+            .map(|id| id.trim().to_owned());
         Ok(Self {
             root,
             data,
@@ -51,6 +66,9 @@ impl<E: Engine> Controller<E> {
             engine,
             targets,
             targets_warning,
+            youtube,
+            youtube_warning,
+            youtube_choice,
             warning: None,
             bundle: BundleStatus::default(),
         })
@@ -78,6 +96,9 @@ impl<E: Engine> Controller<E> {
         let (targets, targets_warning) = load_targets(&self.root);
         let old_targets = std::mem::replace(&mut self.targets, targets);
         let old_targets_warning = std::mem::replace(&mut self.targets_warning, targets_warning);
+        let (youtube, youtube_warning) = load_youtube(&self.root);
+        let old_youtube = std::mem::replace(&mut self.youtube, youtube);
+        let old_youtube_warning = std::mem::replace(&mut self.youtube_warning, youtube_warning);
         if running && let Err(e) = self.start().await {
             let _ = self.stop();
             self.root = old_root;
@@ -85,6 +106,8 @@ impl<E: Engine> Controller<E> {
             self.active = old_active;
             self.targets = old_targets;
             self.targets_warning = old_targets_warning;
+            self.youtube = old_youtube;
+            self.youtube_warning = old_youtube_warning;
             let _ = self.start().await;
             return Err(e.context("Новый набор стратегий не запустился"));
         }
@@ -98,6 +121,12 @@ impl<E: Engine> Controller<E> {
         let mut warnings = state.warnings;
         warnings.extend(self.warning.clone());
         warnings.extend(self.targets_warning.clone());
+        warnings.extend(self.youtube_warning.clone());
+        if state.running
+            && let Some(vpn) = crate::vpn::active()
+        {
+            warnings.push(zapret_core::doctor::vpn_note(&vpn.tunnel));
+        }
         Ok(ServiceStatus {
             installed: true,
             running: state.running,
@@ -122,7 +151,11 @@ impl<E: Engine> Controller<E> {
             .iter()
             .find(|s| s.id == self.active)
             .context("Стратегия не найдена")?;
-        self.engine.start(strategy, &self.root, &self.data).await?;
+        let strategy = match (&self.youtube, self.youtube_status()) {
+            (Some(modes), Some(status)) => modes.apply(strategy, &status.mode)?,
+            _ => strategy.clone(),
+        };
+        self.engine.start(&strategy, &self.root, &self.data).await?;
         self.warning = None;
         Ok(())
     }
@@ -149,28 +182,100 @@ impl<E: Engine> Controller<E> {
             let _ = self.start().await;
             return Err(e);
         }
-        std::fs::write(self.data.join("strategy"), id)?;
+        self.save_strategy()
+    }
+    /// Store the active strategy and the engine it was chosen for.
+    fn save_strategy(&self) -> Result<()> {
+        std::fs::write(self.data.join("strategy"), &self.active)?;
+        self.save_engine()
+    }
+    fn save_engine(&self) -> Result<()> {
+        if let Some(engine) = catalog_engine(&self.catalog) {
+            std::fs::write(self.data.join(STRATEGY_ENGINE), engine)?;
+        }
         Ok(())
     }
-    /// True once, on the first enable of an installation that has never had a
-    /// strategy chosen or selected: the caller then starts a selection. A
-    /// bundle with a single strategy has nothing to choose from.
-    fn take_first_selection(&self) -> Result<bool> {
+    /// A strategy was chosen, but for the other engine or by a version that
+    /// did not record the engine: its name may now mean another strategy.
+    fn chosen_for_other_engine(&self) -> Result<bool> {
         let chosen = [FIRST_SELECTION, "strategy", COMPOSITE]
             .iter()
             .map(|name| self.data.join(name).try_exists())
             .collect::<std::io::Result<Vec<_>>>()?
             .into_iter()
             .any(|exists| exists);
+        let saved = match std::fs::read_to_string(self.data.join(STRATEGY_ENGINE)) {
+            Ok(engine) => Some(engine.trim().to_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(chosen && saved.as_deref() != catalog_engine(&self.catalog))
+    }
+    /// The YouTube video mode in use: the user's, or the bundle's default.
+    fn youtube_status(&self) -> Option<YoutubeWsStatus> {
+        let modes = self.youtube.as_ref()?;
+        let mode = self
+            .youtube_choice
+            .as_deref()
+            .filter(|id| modes.get(id).is_some())
+            .unwrap_or(&modes.default);
+        Some(YoutubeWsStatus {
+            mode: mode.to_owned(),
+            default: modes.default.clone(),
+            modes: modes.modes.iter().map(|m| m.id.clone()).collect(),
+        })
+    }
+    async fn set_youtube_ws(&mut self, id: &str) -> Result<()> {
+        let modes = self
+            .youtube
+            .as_ref()
+            .context("В этом наборе стратегий нет режимов видео YouTube")?;
+        if modes.get(id).is_none() {
+            bail!("Неизвестный режим видео YouTube");
+        }
+        // The default is not stored, so a bundle may later change it.
+        let choice = (id != modes.default).then(|| id.to_owned());
+        let old = std::mem::replace(&mut self.youtube_choice, choice);
+        let running = self.status()?.running;
+        self.stop()?;
+        if running && let Err(e) = self.start().await {
+            self.youtube_choice = old;
+            let _ = self.start().await;
+            return Err(e);
+        }
+        let file = self.data.join(YOUTUBE_WS);
+        match &self.youtube_choice {
+            Some(id) => std::fs::write(file, id)?,
+            None => match std::fs::remove_file(file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            },
+        }
+        Ok(())
+    }
+    /// True once, on the first enable of an installation that has never had a
+    /// strategy chosen or selected, and once after the engine changed under a
+    /// chosen strategy (see `STRATEGY_ENGINE`): the caller then starts a
+    /// selection. A bundle with a single strategy has nothing to choose from.
+    pub(crate) fn take_first_selection(&self) -> Result<bool> {
+        let chosen = [FIRST_SELECTION, "strategy", COMPOSITE]
+            .iter()
+            .map(|name| self.data.join(name).try_exists())
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .any(|exists| exists);
+        let stale = self.chosen_for_other_engine()?;
         let choices = self
             .catalog
             .iter()
             .filter(|s| s.supported && s.id != zapret_core::composite::ID)
             .count();
-        if chosen || choices < 2 {
+        if (chosen && !stale) || choices < 2 {
             return Ok(false);
         }
         std::fs::write(self.data.join(FIRST_SELECTION), b"1")?;
+        // Recorded now, so a cancelled or failed selection is not repeated.
+        self.save_engine()?;
         Ok(true)
     }
     /// Stored user domains, one per line, in the form winws matches.
@@ -284,6 +389,19 @@ impl<E: Engine> Backend for Controller<E> {
     fn set_composite(&mut self, composite: Option<Strategy>) -> Result<()> {
         Controller::set_composite(self, composite)
     }
+    async fn refresh_tunnels(&mut self) -> Result<bool> {
+        if !self.engine.tunnels_changed() {
+            return Ok(false);
+        }
+        self.stop()?;
+        if let Err(e) = self.start().await {
+            self.warning = Some(format!(
+                "Движок не перезапустился после включения или выключения VPN: {e:#}"
+            ));
+            return Err(e);
+        }
+        Ok(true)
+    }
 }
 
 /// The bundle's checks; a broken file falls back to the built-in list with a
@@ -298,6 +416,28 @@ fn load_targets(root: &std::path::Path) -> (TargetList, Option<String>) {
             )),
         ),
     }
+}
+
+/// The bundle's YouTube video modes; a broken file leaves the strategies as
+/// compiled, with a warning.
+fn load_youtube(root: &std::path::Path) -> (Option<youtube_ws::Modes>, Option<String>) {
+    match youtube_ws::Modes::load(root) {
+        Ok(modes) => (modes, None),
+        Err(e) => (
+            None,
+            Some(format!(
+                "Режимы видео YouTube из набора не загружены: {e:#}"
+            )),
+        ),
+    }
+}
+
+/// The engine of a catalog's bundle strategies, as stored in `STRATEGY_ENGINE`.
+fn catalog_engine(catalog: &[Strategy]) -> Option<&'static str> {
+    catalog
+        .iter()
+        .find(|s| s.id != zapret_core::composite::ID)
+        .map(|s| strategy::windows_engine(s).file().trim_end_matches(".exe"))
 }
 
 /// The bundle catalog plus the saved composite, if it is valid. A composite
@@ -316,6 +456,37 @@ fn with_composite(mut catalog: Vec<Strategy>, data: &std::path::Path) -> Vec<Str
     catalog.retain(|s| s.id != zapret_core::composite::ID);
     catalog.extend(saved);
     catalog
+}
+
+/// After the service starts with the bypass on: select again if the saved
+/// strategy was chosen for another engine (see `STRATEGY_ENGINE`). The
+/// selection keeps the bypass on and restores it if nothing works.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) async fn select_after_engine_change<E: Engine + 'static>(
+    operations: &Arc<OperationManager>,
+    controller: &Arc<Mutex<Controller<E>>>,
+) -> Result<()> {
+    let targets = {
+        let controller = controller.lock().await;
+        let enabled =
+            std::fs::read(controller.data.join("enabled")).is_ok_and(|v| v.trim_ascii() == b"1");
+        // With no way past a VPN there is nothing to select by; the next
+        // enable or restart does it.
+        if !enabled
+            || !crate::vpn::active().is_none_or(|v| v.around.is_some())
+            || !controller.take_first_selection()?
+        {
+            return Ok(());
+        }
+        controller.targets.clone()
+    };
+    operations
+        .launch(
+            controller.clone(),
+            Arc::new(NetworkProbes { targets }),
+            Mode::Select,
+        )
+        .await
 }
 
 pub struct Daemon<E: Engine> {
@@ -337,6 +508,7 @@ impl<E: Engine + 'static> Daemon<E> {
                     health: self.operations.health.lock().await.clone(),
                     app: self.operations.app.lock().await.clone(),
                     telegram: self.telegram.status().await,
+                    youtube_ws: controller.youtube_status(),
                 }))
             }
             // Its own switch: no engine restart, so no need to wait for a check.
@@ -392,7 +564,10 @@ impl<E: Engine + 'static> Daemon<E> {
                     })?;
                     let controller = &mut *self.controller.lock().await;
                     controller.enable().await?;
-                    controller.take_first_selection()?
+                    // With no way past a VPN there is nothing to select by;
+                    // the next first enable does it.
+                    crate::vpn::active().is_none_or(|v| v.around.is_some())
+                        && controller.take_first_selection()?
                 };
                 if select {
                     // Selection restores this enabled state if nothing works.
@@ -472,6 +647,9 @@ impl<E: Engine + 'static> Daemon<E> {
                     DaemonCommand::Disable => controller.disable()?,
                     DaemonCommand::SetStrategy { strategy_id } => {
                         controller.set_strategy(&strategy_id).await?
+                    }
+                    DaemonCommand::SetYoutubeWs { mode } => {
+                        controller.set_youtube_ws(&mode).await?
                     }
                     DaemonCommand::AddDomain { domain } => controller.add_domain(&domain)?,
                     DaemonCommand::RemoveDomain { domain } => controller.remove_domain(&domain)?,
