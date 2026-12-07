@@ -173,7 +173,9 @@ goes online only for these reasons:
 - **Checks.** When you press «Проверить» or «Подобрать стратегию», and every 10
   minutes while the bypass is on. These are ordinary requests to
   `www.gstatic.com`, `www.youtube.com`, `discord.com`, `www.cloudflare.com` and
-  the STUN server `stun.l.google.com`, with nothing about you in them.
+  the STUN server `stun.l.google.com`, with nothing about you in them. Picking
+  a strategy also loads from `speed.cloudflare.com` and YouTube's video servers
+  (`redirector.googlevideo.com` and the `googlevideo.com` server it names).
 - **Updates.** Every 6 hours (strategies also a few minutes after start), from
   this repository's GitHub releases. If GitHub does not open, the same signed
   files come from `raw.githubusercontent.com`, and strategies also from

@@ -165,7 +165,9 @@ WebSocket на шлюзы самого Telegram (`kws*.web.telegram.org`), а е
 - **Проверки.** Когда жмёшь «Проверить» или «Подобрать стратегию», и раз в 10
   минут, пока обход включён. Это обычные запросы к `www.gstatic.com`,
   `www.youtube.com`, `discord.com`, `www.cloudflare.com` и STUN-серверу
-  `stun.l.google.com`, ничего о тебе в них нет.
+  `stun.l.google.com`, ничего о тебе в них нет. При подборе стратегии ещё
+  загрузки с `speed.cloudflare.com` и видеосерверов YouTube
+  (`redirector.googlevideo.com` и названный им сервер `googlevideo.com`).
 - **Обновления.** Раз в 6 часов (стратегии ещё через пару минут после запуска)
   из релизов этого репозитория на GitHub. Если GitHub не открывается, те же
   подписанные файлы берутся с `raw.githubusercontent.com`, а стратегии ещё и с
