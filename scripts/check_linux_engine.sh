@@ -71,7 +71,8 @@ for _ in $(seq 200); do
     case $current in *iolittest0*|'') ;; *) break ;; esac
     sleep 0.1
 done
-rules | grep -q 'queue num 200'
+# nft lists the queue rules as "queue flags bypass to 200".
+rules | grep -q 'bypass to 200'
 if rules | grep -q iolittest0; then rules; exit 1; fi
 request '{"cmd":"snapshot"}' '.ok and .data.service.running'
 request '{"cmd":"add_domain","args":{"domain":"example.com"}}'
