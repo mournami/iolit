@@ -7,7 +7,9 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 use tokio::{sync::Mutex, time::Duration};
-use zapret_core::{ProbeResult, ServiceStatus, Strategy, composite, targets::TargetList};
+use zapret_core::{
+    ErrorCode, ProbeResult, ServiceStatus, Strategy, codes::coded, composite, targets::TargetList,
+};
 
 /// No new candidate starts after this. One more candidate (engine start up to
 /// 7 s, a round up to 7 s) and what follows it (the two final rounds of a
@@ -469,13 +471,21 @@ pub async fn auto_select<B: Backend, P: Probes>(
                 Err(e) => Err(e),
                 _ if state.cancelled.load(Ordering::Acquire) => Ok(()),
                 _ if state.operation.lock().await.notice.is_some() => Ok(()),
-                _ if skipped.is_empty() => anyhow::bail!(
-                    "Ни одна стратегия не прошла все проверки. {took} Исходная настройка восстановлена."
-                ),
-                _ => anyhow::bail!(
-                    "Ни одна стратегия не прошла все проверки. Не запустились: {}. {took} Исходная настройка восстановлена.",
-                    skipped.join("; ")
-                ),
+                _ if skipped.is_empty() => Err(coded(
+                    ErrorCode::StrategyNone,
+                    format!(
+                        "Ни одна стратегия не прошла все проверки. {took} Исходная настройка восстановлена."
+                    ),
+                )
+                .into()),
+                _ => Err(coded(
+                    ErrorCode::StrategyNone,
+                    format!(
+                        "Ни одна стратегия не прошла все проверки. Не запустились: {}. {took} Исходная настройка восстановлена.",
+                        skipped.join("; ")
+                    ),
+                )
+                .into()),
             }
         }
     }

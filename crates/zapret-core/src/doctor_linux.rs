@@ -1,5 +1,5 @@
 //! Linux Doctor rules. The daemon gathers operating-system facts separately.
-use crate::{DoctorCheck, doctor::Facts};
+use crate::{DoctorCheck, ErrorCode, doctor::Facts};
 
 pub struct FactsLinux {
     pub service: Facts,
@@ -11,17 +11,25 @@ pub struct FactsLinux {
 }
 
 pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
-    let check = |name: &str, ok: bool, detail: String| DoctorCheck {
+    // `code` names the failure; a passed check carries none.
+    let check = |name: &str, ok: bool, code: ErrorCode, detail: String| DoctorCheck {
         name: name.into(),
         ok,
         detail: Some(detail),
+        code: (!ok).then_some(code),
     };
     let text = |ok, yes: &str, no: &str| if ok { yes.to_owned() } else { no.to_owned() };
     let mut checks = vec![
-        check("Системная служба", true, "Служба отвечает".into()),
+        check(
+            "Системная служба",
+            true,
+            ErrorCode::SvcDown,
+            "Служба отвечает".into(),
+        ),
         check(
             "Движок",
             !f.service.enabled || f.service.engine_running,
+            ErrorCode::EngineDown,
             if f.service.engine_running {
                 "nfqws запущен".into()
             } else if f.service.enabled {
@@ -36,6 +44,7 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         check(
             "Файлы движка",
             f.service.engine_files,
+            ErrorCode::EngineFiles,
             text(
                 f.service.engine_files,
                 "nfqws и каталог стратегий на месте",
@@ -45,6 +54,7 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         check(
             "nftables",
             f.nft_available,
+            ErrorCode::NftMissing,
             text(
                 f.nft_available,
                 "nft доступен",
@@ -54,6 +64,7 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         check(
             "Очередь ядра",
             f.queue_available,
+            ErrorCode::QueueMissing,
             text(
                 f.queue_available,
                 "nfnetlink_queue доступен",
@@ -63,6 +74,11 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         check(
             "Очередь 200",
             f.queue_available && f.queue_busy == f.service.engine_running,
+            if f.queue_available {
+                ErrorCode::QueueBusy
+            } else {
+                ErrorCode::QueueMissing
+            },
             if !f.queue_available {
                 "Не удалось прочитать очереди ядра".into()
             } else if f.service.engine_running && f.queue_busy {
@@ -78,6 +94,11 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         check(
             "Таблица inet iolit",
             f.nft_available && f.table_present == f.service.engine_running,
+            if f.nft_available {
+                ErrorCode::NftTable
+            } else {
+                ErrorCode::NftMissing
+            },
             if !f.nft_available {
                 "Не удалось прочитать таблицы nftables".into()
             } else if f.table_present && f.service.engine_running {
@@ -94,6 +115,7 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         check(
             "Другие программы обхода",
             f.conflicts.is_empty(),
+            ErrorCode::BypassConflict,
             if f.conflicts.is_empty() {
                 "Не найдены".into()
             } else {
@@ -106,7 +128,7 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
         crate::doctor::vpn(&f.service),
     ];
     if let Some(ok) = f.service.dns {
-        checks.push(check("DNS", ok,
+        checks.push(check("DNS", ok, ErrorCode::DnsBlocked,
             text(ok, "Системный DNS находит адрес YouTube", "Системный DNS не находит адрес YouTube. Проверьте DNS в настройках подключения или systemd-resolved.")));
     }
     checks
@@ -127,9 +149,13 @@ mod tests {
             conflicts: vec![],
         };
         let result = checks(&facts);
-        for name in ["Очередь 200", "Таблица inet iolit"] {
+        for (name, code) in [
+            ("Очередь 200", ErrorCode::QueueMissing),
+            ("Таблица inet iolit", ErrorCode::NftMissing),
+        ] {
             let check = result.iter().find(|c| c.name == name).unwrap();
             assert!(!check.ok);
+            assert_eq!(check.code, Some(code));
             assert!(
                 check
                     .detail

@@ -2,6 +2,7 @@ pub mod app_update;
 #[cfg(feature = "network")]
 mod browser_tls;
 pub mod bundle;
+pub mod codes;
 pub mod compiler;
 pub mod composite;
 pub mod doctor;

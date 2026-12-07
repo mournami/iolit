@@ -37,18 +37,7 @@ where
             Ok(req) => daemon.dispatch(req).await,
             Err(e) => Err(e.into()),
         };
-        let response = match result {
-            Ok(data) => ApiResponse {
-                ok: true,
-                data: Some(data),
-                error: None,
-            },
-            Err(e) => ApiResponse {
-                ok: false,
-                data: None,
-                error: Some(e.to_string()),
-            },
-        };
+        let response = ApiResponse::from_result(result);
         let mut data = serde_json::to_vec(&response)?;
         data.push(b'\n');
         stream.get_mut().write_all(&data).await?;

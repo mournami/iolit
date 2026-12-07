@@ -30,6 +30,7 @@ fn main() -> Result<()> {
         DaemonCommand::decl(&config),
         DaemonResponse::decl(&config),
         ApiResponse::decl(&config),
+        ErrorCode::decl(&config),
         Strategy::decl(&config),
         Capabilities::decl(&config),
         SecureDns::decl(&config),

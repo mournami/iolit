@@ -1,3 +1,4 @@
+use crate::{ErrorCode, codes::coded};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::time::Duration;
@@ -30,30 +31,46 @@ pub async fn request(command: &str, args: Value) -> Result<Value> {
 pub async fn request_raw(message: Value) -> Result<Value> {
     tokio::time::timeout(Duration::from_secs(20), exchange(message))
         .await
-        .context("Служба не отвечает. Проверьте её установку или перезапустите компьютер.")?
+        .with_context(|| {
+            coded(
+                ErrorCode::SvcDown,
+                "Служба не отвечает. Проверьте её установку или перезапустите компьютер.",
+            )
+        })?
 }
 
 async fn exchange(message: Value) -> Result<Value> {
     #[cfg(target_os = "linux")]
     let stream = tokio::net::UnixStream::connect(crate::LINUX_SOCKET)
         .await
-        .context(
-            "Служба Iolit не запущена или нет доступа. Установите её через install.sh \
-             и перелогиньтесь, чтобы попасть в группу iolit.",
-        )?;
+        .with_context(|| {
+            coded(
+                ErrorCode::SvcDown,
+                "Служба Iolit не запущена или нет доступа. Установите её через install.sh \
+                 и перелогиньтесь, чтобы попасть в группу iolit.",
+            )
+        })?;
     #[cfg(all(unix, not(target_os = "linux")))]
     let stream = tokio::net::UnixStream::connect(crate::MAC_SOCKET)
         .await
-        .context("Служба Iolit не установлена или недоступна. Запустите установщик службы.")?;
+        .with_context(|| {
+            coded(
+                ErrorCode::SvcDown,
+                "Служба Iolit не установлена или недоступна. Запустите установщик службы.",
+            )
+        })?;
     // Only the system service runs as root; anything else on the socket is an impostor.
     #[cfg(unix)]
     if stream.peer_cred()?.uid() != 0 {
         bail!("Ответил процесс без системных прав. Соединение отклонено.");
     }
     #[cfg(windows)]
-    let stream = open_windows_pipe()
-        .await
-        .context("Служба Iolit не установлена или не запущена. Повторите установку приложения.")?;
+    let stream = open_windows_pipe().await.with_context(|| {
+        coded(
+            ErrorCode::SvcDown,
+            "Служба Iolit не установлена или не запущена. Повторите установку приложения.",
+        )
+    })?;
     #[cfg(windows)]
     verify_windows_server(&stream)?;
     let mut stream = BufReader::new(stream);

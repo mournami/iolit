@@ -155,9 +155,12 @@ impl Manager {
         };
         let secret = self.secret()?;
         let listener = TcpListener::bind(self.listen).await.with_context(|| {
-            format!(
-                "Порт {} на этом компьютере занят. Если запущен TG WS Proxy, закройте его",
-                self.listen.port()
+            zapret_core::codes::coded(
+                zapret_core::ErrorCode::TgPort,
+                format!(
+                    "Порт {} на этом компьютере занят. Если запущен TG WS Proxy, закройте его",
+                    self.listen.port()
+                ),
             )
         })?;
         let address = listener.local_addr()?;

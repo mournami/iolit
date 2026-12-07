@@ -20,6 +20,17 @@
       "description": "Retain the existing local IPC success/error envelope.",
       "type": "object",
       "properties": {
+        "code": {
+          "description": "Stable code of a known failure; `error` then ends with `[CODE]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "data": {
           "anyOf": [
             {
@@ -507,6 +518,17 @@
     "DoctorCheck": {
       "type": "object",
       "properties": {
+        "code": {
+          "description": "Set on a failed check.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "detail": {
           "type": [
             "string",
@@ -537,6 +559,81 @@
       },
       "required": [
         "checks"
+      ]
+    },
+    "ErrorCode": {
+      "description": "Stable short names of the failures a user can meet, listed with what to\ndo in docs/ERRORS.md. Never rename one that has shipped: people search\nfor them in chats and issues.",
+      "oneOf": [
+        {
+          "description": "The app cannot reach the service.",
+          "type": "string",
+          "const": "SVC-DOWN"
+        },
+        {
+          "description": "The bypass is on, but the engine is not running.",
+          "type": "string",
+          "const": "ENGINE-DOWN"
+        },
+        {
+          "description": "Engine program or strategy files are missing.",
+          "type": "string",
+          "const": "ENGINE-FILES"
+        },
+        {
+          "description": "The WinDivert driver is loaded by another program.",
+          "type": "string",
+          "const": "WD-BUSY"
+        },
+        {
+          "description": "Another bypass program is running.",
+          "type": "string",
+          "const": "BYPASS-CONFLICT"
+        },
+        {
+          "description": "The system DNS does not resolve blocked sites.",
+          "type": "string",
+          "const": "DNS-BLOCKED"
+        },
+        {
+          "description": "Secure DNS is on but does not resolve.",
+          "type": "string",
+          "const": "DNS-SECURE"
+        },
+        {
+          "description": "nftables cannot be read (Linux).",
+          "type": "string",
+          "const": "NFT-MISSING"
+        },
+        {
+          "description": "The bypass table is missing or left over (Linux).",
+          "type": "string",
+          "const": "NFT-TABLE"
+        },
+        {
+          "description": "The kernel packet queue is unavailable (Linux).",
+          "type": "string",
+          "const": "QUEUE-MISSING"
+        },
+        {
+          "description": "Queue 200 is served by someone else or by nobody (Linux).",
+          "type": "string",
+          "const": "QUEUE-BUSY"
+        },
+        {
+          "description": "Strategy selection found nothing that passes all checks.",
+          "type": "string",
+          "const": "STRATEGY-NONE"
+        },
+        {
+          "description": "The Telegram proxy port is taken.",
+          "type": "string",
+          "const": "TG-PORT"
+        },
+        {
+          "description": "The router page has no valid access key.",
+          "type": "string",
+          "const": "WEB-TOKEN"
+        }
       ]
     },
     "Health": {

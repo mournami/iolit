@@ -386,18 +386,7 @@ mod server {
                     },
                     Err(e) => Err(e.into()),
                 };
-                let answer = match result {
-                    Ok(data) => ApiResponse {
-                        ok: true,
-                        data: Some(data),
-                        error: None,
-                    },
-                    Err(e) => ApiResponse {
-                        ok: false,
-                        data: None,
-                        error: Some(e.to_string()),
-                    },
-                };
+                let answer = ApiResponse::from_result(result);
                 let out = response(
                     "200 OK",
                     "application/json",

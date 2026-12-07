@@ -1,6 +1,6 @@
 //! Doctor: turns facts the daemon collects about the computer into checks the
 //! user can act on. No OS calls here; `zapretd` gathers the facts.
-use crate::api::{DoctorCheck, SecureDns};
+use crate::api::{DoctorCheck, ErrorCode, SecureDns};
 use std::path::Path;
 
 /// What the daemon saw. Lists are empty where the platform has no such thing.
@@ -72,9 +72,9 @@ pub fn checks(f: &Facts) -> Vec<DoctorCheck> {
     checks.push(if f.engine_files {
         check("Файлы движка", true, "winws и драйвер WinDivert на месте")
     } else {
-        check(
+        fail(
             "Файлы движка",
-            false,
+            ErrorCode::EngineFiles,
             "Нет winws.exe (winws2.exe) или WinDivert64.sys. Антивирус мог удалить их: добавьте папку \
              программы в исключения и переустановите.",
         )
@@ -95,6 +95,14 @@ fn check(name: &str, ok: bool, detail: impl Into<String>) -> DoctorCheck {
         name: name.into(),
         ok,
         detail: Some(detail.into()),
+        code: None,
+    }
+}
+
+fn fail(name: &str, code: ErrorCode, detail: impl Into<String>) -> DoctorCheck {
+    DoctorCheck {
+        code: Some(code),
+        ..check(name, false, detail)
     }
 }
 
@@ -103,9 +111,9 @@ fn engine(f: &Facts) -> DoctorCheck {
         (_, true) => check("Движок", true, "Запущен"),
         (true, false) => {
             let why = f.engine_warnings.join(" ");
-            check(
+            fail(
                 "Движок",
-                false,
+                ErrorCode::EngineDown,
                 format!(
                     "Обход включён, но движок не работает. {}",
                     if why.is_empty() {
@@ -132,9 +140,9 @@ fn driver(f: &Facts) -> Option<DoctorCheck> {
         .map(|d| d.name.as_str())
         .collect();
     Some(if !foreign.is_empty() {
-        check(
+        fail(
             "Драйвер WinDivert",
-            false,
+            ErrorCode::WdBusy,
             format!(
                 "Драйвер {} загружен другой программой. Закройте её или остановите WinDivert \
                  ярлыком «Iolit — остановить WinDivert», затем включите обход.",
@@ -185,9 +193,9 @@ fn conflicts(f: &Facts) -> DoctorCheck {
         }
     }
     if !running.is_empty() {
-        return check(
+        return fail(
             "Другие программы обхода",
-            false,
+            ErrorCode::BypassConflict,
             format!(
                 "Работает: {}. Две программы обхода мешают друг другу: закройте или удалите \
                  лишнюю.",
@@ -236,23 +244,23 @@ fn dns(f: &Facts) -> Option<DoctorCheck> {
             format!("Адреса приходят через защищённый DNS ({provider})"),
         ),
         (true, false) => check("DNS", true, "Адрес YouTube определяется"),
-        (false, true) => check(
+        (false, true) => fail(
             "DNS",
-            false,
+            ErrorCode::DnsSecure,
             format!(
                 "Защищённый DNS ({provider}) включён, но адрес YouTube не определяется. \
                  Выключите его в «Настройках» и включите снова."
             ),
         ),
-        (false, false) if f.secure_dns.supported => check(
+        (false, false) if f.secure_dns.supported => fail(
             "DNS",
-            false,
+            ErrorCode::DnsBlocked,
             "Системный DNS не находит адрес YouTube, обычно его блокирует провайдер. \
              Включите защищённый DNS в «Настройках».",
         ),
-        (false, false) => check(
+        (false, false) => fail(
             "DNS",
-            false,
+            ErrorCode::DnsBlocked,
             "Системный DNS не находит адрес YouTube, обычно его блокирует провайдер. \
              Включите безопасный DNS в браузере.",
         ),
@@ -312,6 +320,7 @@ mod tests {
     fn healthy_computer_passes_every_check() {
         let checks = checks(&healthy());
         assert!(checks.iter().all(|c| c.ok), "{checks:?}");
+        assert!(checks.iter().all(|c| c.code.is_none()), "{checks:?}");
         assert_eq!(checks.len(), 7);
     }
 
@@ -333,8 +342,13 @@ mod tests {
         });
         let checks = checks(&f);
         assert!(!find(&checks, "Драйвер WinDivert").ok);
+        assert_eq!(
+            find(&checks, "Драйвер WinDivert").code,
+            Some(ErrorCode::WdBusy)
+        );
         let other = find(&checks, "Другие программы обхода");
         assert!(!other.ok);
+        assert_eq!(other.code, Some(ErrorCode::BypassConflict));
         let detail = other.detail.as_deref().unwrap();
         for label in ["GoodbyeDPI", "из другой папки", "Flowseal"] {
             assert!(detail.contains(label), "{detail}");
@@ -366,6 +380,8 @@ mod tests {
         let checks = checks(&f);
         let engine = find(&checks, "Движок");
         assert!(!engine.ok && engine.detail.as_deref().unwrap().contains("код 1"));
+        assert_eq!(engine.code, Some(ErrorCode::EngineDown));
+        assert_eq!(find(&checks, "DNS").code, Some(ErrorCode::DnsBlocked));
         assert!(
             find(&checks, "DNS")
                 .detail

@@ -160,11 +160,11 @@ fn human(command: &DaemonCommand, data: Value) -> Result<()> {
         DaemonCommand::Doctor => {
             let doctor: DoctorResult = serde_json::from_value(data)?;
             for check in doctor.checks {
-                println!(
-                    "{} · {}",
-                    check.name,
-                    if check.ok { "OK" } else { "проблема" }
-                );
+                match check.code {
+                    Some(code) => println!("{} · проблема [{code}]", check.name),
+                    None if check.ok => println!("{} · OK", check.name),
+                    None => println!("{} · проблема", check.name),
+                }
                 if let Some(detail) = check.detail {
                     println!("{detail}");
                 }

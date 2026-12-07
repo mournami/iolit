@@ -79,6 +79,59 @@ pub struct ApiResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
+    /// Stable code of a known failure; `error` then ends with `[CODE]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<ErrorCode>,
+}
+
+/// Stable short names of the failures a user can meet, listed with what to
+/// do in docs/ERRORS.md. Never rename one that has shipped: people search
+/// for them in chats and issues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub enum ErrorCode {
+    /// The app cannot reach the service.
+    #[serde(rename = "SVC-DOWN")]
+    SvcDown,
+    /// The bypass is on, but the engine is not running.
+    #[serde(rename = "ENGINE-DOWN")]
+    EngineDown,
+    /// Engine program or strategy files are missing.
+    #[serde(rename = "ENGINE-FILES")]
+    EngineFiles,
+    /// The WinDivert driver is loaded by another program.
+    #[serde(rename = "WD-BUSY")]
+    WdBusy,
+    /// Another bypass program is running.
+    #[serde(rename = "BYPASS-CONFLICT")]
+    BypassConflict,
+    /// The system DNS does not resolve blocked sites.
+    #[serde(rename = "DNS-BLOCKED")]
+    DnsBlocked,
+    /// Secure DNS is on but does not resolve.
+    #[serde(rename = "DNS-SECURE")]
+    DnsSecure,
+    /// nftables cannot be read (Linux).
+    #[serde(rename = "NFT-MISSING")]
+    NftMissing,
+    /// The bypass table is missing or left over (Linux).
+    #[serde(rename = "NFT-TABLE")]
+    NftTable,
+    /// The kernel packet queue is unavailable (Linux).
+    #[serde(rename = "QUEUE-MISSING")]
+    QueueMissing,
+    /// Queue 200 is served by someone else or by nobody (Linux).
+    #[serde(rename = "QUEUE-BUSY")]
+    QueueBusy,
+    /// Strategy selection found nothing that passes all checks.
+    #[serde(rename = "STRATEGY-NONE")]
+    StrategyNone,
+    /// The Telegram proxy port is taken.
+    #[serde(rename = "TG-PORT")]
+    TgPort,
+    /// The router page has no valid access key.
+    #[serde(rename = "WEB-TOKEN")]
+    WebToken,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
@@ -88,6 +141,10 @@ pub struct DoctorCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub detail: Option<String>,
+    /// Set on a failed check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<ErrorCode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
