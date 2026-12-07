@@ -214,8 +214,33 @@ fn packet_limits(profile: &Profile, protocol: &str) -> (u32, u32) {
     }
 }
 
-/// An atomic nft transaction. Port numbers come exclusively from the translator.
-pub fn nft_rules(profile: &Profile) -> String {
+/// Interface names nft can take in quotes; others are left out.
+fn nft_interface(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 15
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+}
+
+/// An atomic nft transaction. Port numbers come exclusively from the
+/// translator. Packets of the `tunnels` interfaces (VPNs) are never queued:
+/// their traffic is hidden from DPI already, and desync inside breaks it.
+pub fn nft_rules(profile: &Profile, tunnels: &[String]) -> String {
+    let tunnels: Vec<String> = tunnels
+        .iter()
+        .filter(|name| nft_interface(name))
+        .map(|name| format!("\"{name}\""))
+        .collect();
+    let (out_skip, in_skip) = if tunnels.is_empty() {
+        (String::new(), String::new())
+    } else {
+        let set = tunnels.join(", ");
+        (
+            format!("oifname != {{ {set} }} "),
+            format!("iifname != {{ {set} }} "),
+        )
+    };
     let mut text = String::from(
         "create table inet iolit\nadd chain inet iolit postrouting { type filter hook postrouting priority mangle + 1; policy accept; }\nadd chain inet iolit prerouting { type filter hook prerouting priority mangle + 1; policy accept; }\n",
     );
@@ -236,7 +261,7 @@ pub fn nft_rules(profile: &Profile) -> String {
             .join(", ");
         let (out, reply) = packet_limits(profile, protocol);
         text.push_str(&format!(
-            "add rule inet iolit postrouting meta mark & 0x40000000 == 0 {protocol} dport {{ {ports} }} ct direction original ct original packets 1-{out} counter queue num 200 bypass\nadd rule inet iolit prerouting meta mark & 0x40000000 == 0 {protocol} sport {{ {ports} }} ct direction reply ct reply packets 1-{reply} counter queue num 200 bypass\n"
+            "add rule inet iolit postrouting {out_skip}meta mark & 0x40000000 == 0 {protocol} dport {{ {ports} }} ct direction original ct original packets 1-{out} counter queue num 200 bypass\nadd rule inet iolit prerouting {in_skip}meta mark & 0x40000000 == 0 {protocol} sport {{ {ports} }} ct direction reply ct reply packets 1-{reply} counter queue num 200 bypass\n"
         ));
     }
     text

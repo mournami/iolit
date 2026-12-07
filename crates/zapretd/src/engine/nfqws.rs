@@ -26,6 +26,8 @@ pub struct Nfqws {
     started: Option<Instant>,
     owner: Option<(std::path::PathBuf, recovery::Owner)>,
     warning: Option<String>,
+    /// VPN interfaces the rules leave out.
+    tunnels: Vec<String>,
 }
 
 fn nft(script: &str) -> Result<()> {
@@ -130,7 +132,8 @@ impl Engine for Nfqws {
         let engine = root.join("bin").join(profile.engine());
         let owner = recovery::Owner::new(&engine, data)?;
         let pid_arg = format!("--pidfile={}", owner.pidfile(data).display());
-        let rules = owner.rules(&nfqws::nft_rules(&profile));
+        self.tunnels = crate::vpn::linux_tunnels();
+        let rules = owner.rules(&nfqws::nft_rules(&profile, &self.tunnels));
         self.owner = Some((data.to_path_buf(), owner));
         let mut cmd = Command::new(engine);
         cmd.arg(pid_arg);
@@ -208,6 +211,9 @@ impl Engine for Nfqws {
             sync_domains(data)?;
         }
         Ok(())
+    }
+    fn tunnels_changed(&mut self) -> bool {
+        self.child.is_some() && crate::vpn::linux_tunnels() != self.tunnels
     }
     fn cleanup(&mut self) -> Result<()> {
         self.stop()

@@ -80,7 +80,18 @@ impl OperationManager {
             let result = match mode {
                 Mode::Diagnose => {
                     let results = probes.run().await;
-                    state.operation.lock().await.results = results;
+                    let mut operation = state.operation.lock().await;
+                    operation.results = results;
+                    operation.notice = probes.vpn().map(|vpn| match vpn.around {
+                        Some(_) => format!(
+                            "Проверки шли мимо VPN ({}), напрямую через сетевой адаптер.",
+                            vpn.tunnel
+                        ),
+                        None => format!(
+                            "Проверки шли через VPN ({}): они показывают работу VPN, а не обхода.",
+                            vpn.tunnel
+                        ),
+                    });
                     Ok(())
                 }
                 Mode::Select => {

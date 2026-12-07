@@ -119,11 +119,9 @@ impl<E: Engine> Controller<E> {
         warnings.extend(self.targets_warning.clone());
         warnings.extend(self.youtube_warning.clone());
         if state.running
-            && let Some(tunnel) = crate::vpn::active()
+            && let Some(vpn) = crate::vpn::active()
         {
-            warnings.push(format!(
-                "Интернет идёт через VPN ({tunnel}). Обход на такой трафик не действует и может мешать VPN: оставьте включённым что-то одно."
-            ));
+            warnings.push(zapret_core::doctor::vpn_note(&vpn.tunnel));
         }
         Ok(ServiceStatus {
             installed: true,
@@ -357,6 +355,19 @@ impl<E: Engine> Backend for Controller<E> {
     fn set_composite(&mut self, composite: Option<Strategy>) -> Result<()> {
         Controller::set_composite(self, composite)
     }
+    async fn refresh_tunnels(&mut self) -> Result<bool> {
+        if !self.engine.tunnels_changed() {
+            return Ok(false);
+        }
+        self.stop()?;
+        if let Err(e) = self.start().await {
+            self.warning = Some(format!(
+                "Движок не перезапустился после включения или выключения VPN: {e:#}"
+            ));
+            return Err(e);
+        }
+        Ok(true)
+    }
 }
 
 /// The bundle's checks; a broken file falls back to the built-in list with a
@@ -480,9 +491,10 @@ impl<E: Engine + 'static> Daemon<E> {
                     })?;
                     let controller = &mut *self.controller.lock().await;
                     controller.enable().await?;
-                    // Through a VPN there is nothing to select by; the
-                    // first enable without one does it.
-                    crate::vpn::active().is_none() && controller.take_first_selection()?
+                    // With no way past a VPN there is nothing to select by;
+                    // the next first enable does it.
+                    crate::vpn::active().is_none_or(|v| v.around.is_some())
+                        && controller.take_first_selection()?
                 };
                 if select {
                     // Selection restores this enabled state if nothing works.

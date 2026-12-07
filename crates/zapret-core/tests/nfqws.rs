@@ -29,7 +29,7 @@ fn pinned_batches_match_linux_ports_and_arguments() {
         .map(|s| {
             let p = nfqws::translate(s, "$BUNDLE", "$DATA").unwrap();
             assert_eq!(
-                nfqws::nft_rules(&p),
+                nfqws::nft_rules(&p, &[]),
                 fs::read_to_string(golden.join("nftables.nft"))
                     .unwrap()
                     .trim()
@@ -67,7 +67,7 @@ fn flowseal_2_matches_nfqws2_ports_and_arguments() {
             let p = nfqws::translate(s, "$BUNDLE", "$DATA").unwrap();
             assert!(p.zapret2, "{}", s.id);
             assert_eq!(p.engine(), "nfqws2");
-            assert_eq!(nfqws::nft_rules(&p), rules, "{}", s.id);
+            assert_eq!(nfqws::nft_rules(&p, &[]), rules, "{}", s.id);
             json!({
                 "id": s.id,
                 "tcp": p.tcp.iter().map(|r| [*r.start(), *r.end()]).collect::<Vec<_>>(),
@@ -212,4 +212,26 @@ fn user_list_and_binary_payloads_work_with_spaces() {
             "--dpi-desync-fake-tls=!",
         ]
     );
+}
+
+#[test]
+fn vpn_interfaces_are_left_out_of_the_queue() {
+    let golden =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/golden/flowseal-2.0.0");
+    let catalog: Vec<Strategy> =
+        serde_json::from_slice(&fs::read(golden.join("strategies.json")).unwrap()).unwrap();
+    let p = nfqws::translate(&catalog[0], "$BUNDLE", "$DATA").unwrap();
+    let tunnels = ["wg0".to_owned(), "tun0".to_owned(), "bad\"name".to_owned()];
+    let rules = nfqws::nft_rules(&p, &tunnels);
+    let queued: Vec<_> = rules.lines().filter(|l| l.contains("queue num")).collect();
+    assert_eq!(queued.len(), 4);
+    for line in queued {
+        let skip = if line.contains(" postrouting ") {
+            "oifname != { \"wg0\", \"tun0\" } meta mark"
+        } else {
+            "iifname != { \"wg0\", \"tun0\" } meta mark"
+        };
+        assert!(line.contains(skip), "{line}");
+        assert!(!line.contains("bad"), "{line}");
+    }
 }

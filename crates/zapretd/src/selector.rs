@@ -1,5 +1,5 @@
 //! Selection moved from the Tauri client; rounds and rollback retain their order.
-use crate::operation::OperationManager;
+use crate::{operation::OperationManager, vpn::Vpn};
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,6 +30,11 @@ pub trait Backend: Send {
     fn set_strategy(&mut self, id: &str) -> impl Future<Output = Result<()>> + Send;
     /// Store (or remove) the strategy selection assembled from several.
     fn set_composite(&mut self, composite: Option<Strategy>) -> Result<()>;
+    /// Restart the running engine if VPN tunnels came or went since it
+    /// started, so it leaves the new ones alone; true if it did.
+    fn refresh_tunnels(&mut self) -> impl Future<Output = Result<bool>> + Send {
+        async { Ok(false) }
+    }
 }
 
 pub trait Probes: Send + Sync {
@@ -39,8 +44,8 @@ pub trait Probes: Send + Sync {
     fn thorough(&self) -> impl Future<Output = Vec<ProbeResult>> + Send {
         async { Vec::new() }
     }
-    /// The VPN tunnel the checks would go through, if any.
-    fn vpn(&self) -> Option<String> {
+    /// The VPN that carries the internet connection, if any.
+    fn vpn(&self) -> Option<Vpn> {
         None
     }
     /// What the checks test; tells selection which profiles each depends on.
@@ -54,12 +59,12 @@ pub struct NetworkProbes {
 }
 impl Probes for NetworkProbes {
     async fn run(&self) -> Vec<ProbeResult> {
-        zapret_core::probe::run(&self.targets).await
+        zapret_core::probe::run(&self.targets, &crate::vpn::route()).await
     }
     async fn thorough(&self) -> Vec<ProbeResult> {
-        zapret_core::probe::thorough().await
+        zapret_core::probe::thorough(&crate::vpn::route()).await
     }
-    fn vpn(&self) -> Option<String> {
+    fn vpn(&self) -> Option<Vpn> {
         crate::vpn::active()
     }
     fn targets(&self) -> TargetList {
@@ -147,9 +152,14 @@ pub async fn auto_select<B: Backend, P: Probes>(
     if focus.is_some() && !original.running {
         anyhow::bail!("Включите обход, чтобы починить отдельный сервис");
     }
-    if let Some(tunnel) = probes.vpn() {
+    let vpn = probes.vpn();
+    if let Some(Vpn {
+        tunnel,
+        around: None,
+    }) = &vpn
+    {
         anyhow::bail!(
-            "Включён VPN ({tunnel}): через него подбор ничего не покажет. Выключите VPN и запустите подбор снова."
+            "Интернет идёт через VPN ({tunnel}), а другого пути в интернет не найдено: через VPN подбор ничего не покажет. Выключите VPN на время подбора."
         );
     }
     let targets = probes.targets();
@@ -198,6 +208,16 @@ pub async fn auto_select<B: Backend, P: Probes>(
         // that fixes YouTube could be kept although it broke the plain
         // internet check (`www.gstatic.com` is on the Google list).
         let keep: BTreeSet<String> = passed(&baseline);
+        // Past a VPN not even the plain checks pass: it blocks traffic
+        // outside the tunnel (a kill switch).
+        if let Some(vpn) = &vpn
+            && keep.is_empty()
+        {
+            anyhow::bail!(
+                "VPN ({}) не пускает соединения мимо себя, поэтому проверить обход нельзя. Выключите VPN на время подбора или разрешите в нём трафик вне туннеля.",
+                vpn.tunnel
+            );
+        }
         // Checks that fail now: what selection has to fix.
         let needed: BTreeSet<String> = baseline
             .iter()
@@ -400,6 +420,12 @@ pub async fn auto_select<B: Backend, P: Probes>(
             }
             let mut notes = vec![took];
             notes.extend(limit.clone());
+            if let Some(vpn) = &vpn {
+                notes.push(format!(
+                    "Проверки шли мимо VPN ({}), напрямую через сетевой адаптер.",
+                    vpn.tunnel
+                ));
+            }
             if !shortfall.is_empty() {
                 notes.push(format!(
                     "Дополнительную проверку «как в браузере» не прошла ни одна из стратегий, выбрана лучшая (не прошло: {}). Если что-то не открывается, выберите другую вручную.",

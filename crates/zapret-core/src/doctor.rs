@@ -208,17 +208,21 @@ fn conflicts(f: &Facts) -> DoctorCheck {
     check("Другие программы обхода", true, "Не найдены")
 }
 
+const VPN_NOTE_START: &str = "Интернет идёт через VPN";
+
+/// What the bypass does while a VPN carries the internet connection.
+pub fn vpn_note(tunnel: &str) -> String {
+    format!(
+        "{VPN_NOTE_START} ({tunnel}). Обход не трогает трафик VPN и работает для того, что идёт \
+         мимо него: например, для программ и сайтов, исключённых из VPN. Проверки и подбор \
+         идут мимо VPN."
+    )
+}
+
 pub(crate) fn vpn(f: &Facts) -> DoctorCheck {
     match &f.vpn {
         None => check("VPN", true, "Не обнаружен"),
-        Some(tunnel) => check(
-            "VPN",
-            false,
-            format!(
-                "Интернет идёт через VPN ({tunnel}). Обход на такой трафик не действует и может \
-                 мешать VPN: оставьте включённым что-то одно."
-            ),
-        ),
+        Some(tunnel) => check("VPN", true, vpn_note(tunnel)),
     }
 }
 
@@ -385,7 +389,7 @@ mod tests {
         f.vpn = Some("WireGuard Tunnel".into());
         let checks = checks(&f);
         let vpn = find(&checks, "VPN");
-        assert!(!vpn.ok);
+        assert!(vpn.ok, "the bypass works next to a VPN");
         assert!(vpn.detail.as_deref().unwrap().contains("WireGuard Tunnel"));
     }
 

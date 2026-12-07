@@ -61,6 +61,9 @@ pub struct Winws {
     job: Option<Job>,
     started: Option<Instant>,
     warning: Option<String>,
+    /// The tunnel filter winws2 runs with; see `crate::vpn::windows_filter`.
+    tunnels: Option<String>,
+    winws2: bool,
 }
 impl Engine for Winws {
     const PLATFORM: &'static str = "windows";
@@ -104,7 +107,18 @@ impl Engine for Winws {
             return Ok(());
         }
         let list = data.join("user-domains.txt");
-        let args = strategy::resolve_winws_arguments(strategy, root, &list)?;
+        let mut args = strategy::resolve_winws_arguments(strategy, root, &list)?;
+        // Leave VPN tunnels alone. winws (Flowseal 1.x) has no such option.
+        let engine = strategy::windows_engine(strategy);
+        self.winws2 = engine == strategy::WindowsEngine::Winws2;
+        self.tunnels = if self.winws2 && !args.iter().any(|a| a.starts_with("--wf-raw-filter=")) {
+            crate::vpn::windows_filter()
+        } else {
+            None
+        };
+        if let Some(filter) = &self.tunnels {
+            args.insert(0, format!("--wf-raw-filter={filter}"));
+        }
         if !list.exists() {
             std::fs::write(&list, b"")?;
         }
@@ -116,7 +130,7 @@ impl Engine for Winws {
         let log = Arc::new(std::sync::Mutex::new(log));
         let job = Job::new()?;
         // Flowseal 2.0 strategies run on zapret2's winws2.
-        let exe = strategy::windows_engine(strategy).file();
+        let exe = engine.file();
         let mut child = Command::new(root.join("bin").join(exe))
             .args(&args)
             .current_dir(root)
@@ -149,6 +163,9 @@ impl Engine for Winws {
         self.started = Some(Instant::now());
         self.warning = None;
         Ok(())
+    }
+    fn tunnels_changed(&mut self) -> bool {
+        self.child.is_some() && self.winws2 && crate::vpn::windows_filter() != self.tunnels
     }
     fn cleanup(&mut self) -> Result<()> {
         self.stop()

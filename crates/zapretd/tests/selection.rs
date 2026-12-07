@@ -9,6 +9,7 @@ use zapret_core::{ProbeResult, ServiceStatus, Strategy};
 use zapretd::{
     operation::{Mode, OperationManager},
     selector::{self, Backend, Probes},
+    vpn::Vpn,
 };
 
 struct FakeBackend {
@@ -677,8 +678,11 @@ impl Probes for VpnProbes {
     async fn run(&self) -> Vec<ProbeResult> {
         panic!("nothing is checked through a VPN")
     }
-    fn vpn(&self) -> Option<String> {
-        Some("WireGuard Tunnel".into())
+    fn vpn(&self) -> Option<Vpn> {
+        Some(Vpn {
+            tunnel: "WireGuard Tunnel".into(),
+            around: None,
+        })
     }
 }
 
@@ -691,6 +695,63 @@ async fn selection_through_a_vpn_changes_nothing() {
         .to_string();
     assert!(error.contains("WireGuard Tunnel"), "{error}");
     assert!(backend.lock().await.events.is_empty());
+    assert!(!data.path().join("selection-recovery.json").exists());
+}
+
+/// A VPN the checks can go past; with a kill switch nothing passes there.
+struct AroundProbes {
+    backend: Arc<Mutex<FakeBackend>>,
+    kill_switch: bool,
+}
+impl Probes for AroundProbes {
+    async fn run(&self) -> Vec<ProbeResult> {
+        let running = self.backend.lock().await.running;
+        vec![
+            result("internet", !self.kill_switch),
+            result("test", running && !self.kill_switch),
+        ]
+    }
+    fn vpn(&self) -> Option<Vpn> {
+        Some(Vpn {
+            tunnel: "sing-tun Tunnel".into(),
+            around: Some(zapret_core::probe::Route::Source(
+                std::net::Ipv4Addr::new(192, 0, 2, 5).into(),
+            )),
+        })
+    }
+}
+
+#[tokio::test]
+async fn selection_goes_past_a_vpn_and_says_so() {
+    let (_data, backend, state, _) = setup(false, &[], 0);
+    let probes = AroundProbes {
+        backend: backend.clone(),
+        kill_switch: false,
+    };
+    selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap();
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner.as_deref(), Some("candidate-1"));
+    let notice = op.notice.as_deref().unwrap();
+    assert!(notice.contains("мимо VPN (sing-tun Tunnel)"), "{notice}");
+}
+
+#[tokio::test]
+async fn vpn_kill_switch_stops_selection_and_restores() {
+    let (data, backend, state, _) = setup(true, &[], 0);
+    let probes = AroundProbes {
+        backend: backend.clone(),
+        kill_switch: true,
+    };
+    let error = selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("не пускает соединения мимо себя"), "{error}");
+    let backend = backend.lock().await;
+    assert!(backend.running);
+    assert_eq!(backend.active, "original");
     assert!(!data.path().join("selection-recovery.json").exists());
 }
 

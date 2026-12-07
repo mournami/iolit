@@ -122,6 +122,24 @@ fn run(root: &Path, data: &Path, s: &zapret_core::Strategy, run: usize) {
     );
 }
 
+/// The filter that keeps the engine off VPN tunnels must compile in WinDivert
+/// itself, which `--intercept=0` never asks. The extra condition names no
+/// existing interface, so the runner's traffic is not captured.
+fn tunnel_filter_opens_windivert(root: &Path, data: &Path, s: &zapret_core::Strategy) {
+    eprintln!(
+        "tunnels on this runner: {:?}",
+        zapretd::vpn::windows_filter()
+    );
+    let filter = zapretd::vpn::tunnel_filter(&[4_000_000, 4_000_001]).unwrap();
+    let mode = format!("--wf-raw-filter={filter} and ifIdx==4000002");
+    let started = "windivert initialized. capture is started.";
+    let (status, text) = attempt(root, data, s, "tunnels", &mode, Some(started));
+    assert!(
+        text.contains(started) && status.is_none(),
+        "tunnel filter: exit {status:?}:\n{text}"
+    );
+}
+
 #[test]
 #[ignore = "needs IOLIT_WINWS2_RUNTIME, a Flowseal 2.x runtime prepared by zbuild"]
 fn every_flowseal_2_strategy_and_composite_starts_winws2() {
@@ -186,6 +204,7 @@ fn every_flowseal_2_strategy_and_composite_starts_winws2() {
         switched += 1;
     }
     assert!(switched > 0);
+    tunnel_filter_opens_windivert(&root, data.path(), find("general"));
     eprintln!(
         "{} strategies, {composites} composites and {switched} YouTube modes started",
         catalog.len()

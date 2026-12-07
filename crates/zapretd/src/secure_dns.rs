@@ -427,14 +427,15 @@ mod imp {
         Ok(adapters)
     }
 
-    pub fn internet_adapter() -> Option<(u32, String)> {
+    pub fn best_interface() -> Option<u32> {
         let mut index = 0u32;
         // The route Windows would take to a public address; nothing is sent.
         let destination = u32::from_ne_bytes([1, 1, 1, 1]);
-        if unsafe { GetBestInterface(destination, &mut index) } != 0 {
-            return None;
-        }
-        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+        (unsafe { GetBestInterface(destination, &mut index) } == 0).then_some(index)
+    }
+
+    pub fn all_adapters() -> Option<Vec<crate::vpn::Adapter>> {
+        let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
         let mut size = 16 * 1024u32;
         let mut buffer: Vec<u64>;
         loop {
@@ -451,17 +452,44 @@ mod imp {
             match status {
                 0 => break,
                 111 => continue,
+                232 => return Some(Vec::new()),
                 _ => return None,
             }
         }
+        let mut adapters = Vec::new();
         let mut next = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
         while let Some(a) = unsafe { next.as_ref() } {
             next = a.Next;
-            if unsafe { a.Anonymous1.Anonymous.IfIndex } == index {
-                return Some((a.IfType, unsafe { pwstr(a.Description) }));
+            let mut ipv4 = None;
+            let mut unicast = a.FirstUnicastAddress;
+            while let Some(u) = unsafe { unicast.as_ref() } {
+                unicast = u.Next;
+                let address = u.Address.lpSockaddr;
+                if !address.is_null()
+                    && unsafe { (*address).sa_family }
+                        == windows_sys::Win32::Networking::WinSock::AF_INET
+                {
+                    let v4 = unsafe {
+                        (*(address as *const windows_sys::Win32::Networking::WinSock::SOCKADDR_IN))
+                            .sin_addr
+                            .S_un
+                            .S_addr
+                    };
+                    ipv4 = Some(std::net::Ipv4Addr::from(u32::from_be(v4)));
+                    break;
+                }
             }
+            adapters.push(crate::vpn::Adapter {
+                index: unsafe { a.Anonymous1.Anonymous.IfIndex },
+                if_type: a.IfType,
+                description: unsafe { pwstr(a.Description) },
+                up: a.OperStatus == IfOperStatusUp,
+                gateway: !a.FirstGatewayAddress.is_null(),
+                ipv4,
+                metric: a.Ipv4Metric,
+            });
         }
-        None
+        Some(adapters)
     }
 
     /// Adapter names with the raw bytes of their first gateway address: a
@@ -637,11 +665,16 @@ pub fn network_signature() -> Option<String> {
     None
 }
 
-/// Interface type and description of the adapter that traffic to the internet
-/// leaves through, for `crate::vpn`.
+/// Every network adapter, for `crate::vpn`.
 #[cfg(windows)]
-pub(crate) fn internet_adapter() -> Option<(u32, String)> {
-    imp::internet_adapter()
+pub(crate) fn all_adapters() -> Option<Vec<crate::vpn::Adapter>> {
+    imp::all_adapters()
+}
+
+/// Index of the adapter Windows sends traffic to the internet through.
+#[cfg(windows)]
+pub(crate) fn best_interface() -> Option<u32> {
+    imp::best_interface()
 }
 
 /// Whether the system resolver finds `name` now; for Doctor. `None` where

@@ -144,6 +144,7 @@ key built into it.
 | A check fails with a DNS error | Your provider hides the real address, and the bypass cannot fix that. Turn on secure DNS from the hint or in «Настройки» (settings). |
 | The YouTube site opens but video does not play | In «Настройки» try another «Режим видео YouTube» (YouTube video mode), then restart the browser. |
 | Discord voice does not work | The current strategy does not cover UDP. Press «Подобрать стратегию». |
+| A VPN is on, and YouTube or Discord are slow | The bypass leaves traffic inside the VPN alone and works for what goes past it. Exclude the browser, Discord or these sites from the VPN (split tunneling in its settings), and they go direct, through the bypass. Selection and checks go past the VPN by themselves. |
 | Updates do not download | Nothing to do: if GitHub does not open, the app gets the files from mirrors. |
 | «Порт 1443 занят» (port 1443 is busy) | Most likely the original TG WS Proxy is running. Close it; the same proxy is built in. |
 

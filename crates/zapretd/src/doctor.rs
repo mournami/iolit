@@ -39,7 +39,7 @@ pub fn facts(root: &Path, data: &Path, mut engine: Facts) -> Facts {
     engine.drivers = drivers;
     engine.services = services;
     engine.processes = imp::processes();
-    engine.vpn = crate::vpn::active();
+    engine.vpn = crate::vpn::active().map(|v| v.tunnel);
     engine
 }
 
