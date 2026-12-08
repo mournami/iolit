@@ -3,7 +3,10 @@ use crate::{DoctorCheck, ErrorCode, doctor::Facts};
 
 pub struct FactsLinux {
     pub service: Facts,
+    /// The packet filter works: nftables, or iptables where `iptables`.
     pub nft_available: bool,
+    /// The system has iptables instead of nftables (Keenetic).
+    pub iptables: bool,
     pub queue_available: bool,
     pub queue_busy: bool,
     pub table_present: bool,
@@ -51,16 +54,29 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
                 "Не хватает nfqws или strategies.json. Переустановите архив Iolit.",
             ),
         ),
-        check(
-            "nftables",
-            f.nft_available,
-            ErrorCode::NftMissing,
-            text(
+        if f.iptables {
+            check(
+                "iptables",
                 f.nft_available,
-                "nft доступен",
-                "Не удалось прочитать таблицы nftables. Проверьте установку nft и права службы.",
-            ),
-        ),
+                ErrorCode::NftMissing,
+                text(
+                    f.nft_available,
+                    "iptables доступен, nftables в системе нет",
+                    "Не удалось прочитать таблицу mangle iptables.",
+                ),
+            )
+        } else {
+            check(
+                "nftables",
+                f.nft_available,
+                ErrorCode::NftMissing,
+                text(
+                    f.nft_available,
+                    "nft доступен",
+                    "Не удалось прочитать таблицы nftables. Проверьте установку nft и права службы.",
+                ),
+            )
+        },
         check(
             "Очередь ядра",
             f.queue_available,
@@ -92,7 +108,11 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
             },
         ),
         check(
-            "Таблица inet iolit",
+            if f.iptables {
+                "Цепочки IOLIT в iptables"
+            } else {
+                "Таблица inet iolit"
+            },
             f.nft_available && f.table_present == f.service.engine_running,
             if f.nft_available {
                 ErrorCode::NftTable
@@ -101,6 +121,16 @@ pub fn checks(f: &FactsLinux) -> Vec<DoctorCheck> {
             },
             if !f.nft_available {
                 "Не удалось прочитать таблицы nftables".into()
+            } else if f.iptables {
+                if f.table_present && f.service.engine_running {
+                    "Цепочки на месте".into()
+                } else if f.table_present {
+                    "Цепочки есть при выключенном обходе. Проверьте другую установку обхода.".into()
+                } else if f.service.engine_running {
+                    "Цепочек обхода нет. Служба вернёт их в течение 5 секунд.".into()
+                } else {
+                    "Обход выключен, цепочек нет".into()
+                }
             } else if f.table_present && f.service.engine_running {
                 "Таблица присутствует".into()
             } else if f.table_present {
@@ -143,6 +173,7 @@ mod tests {
         let facts = FactsLinux {
             service: Facts::default(),
             nft_available: false,
+            iptables: false,
             queue_available: false,
             queue_busy: false,
             table_present: false,
@@ -174,6 +205,7 @@ mod tests {
                 ..Default::default()
             },
             nft_available: true,
+            iptables: false,
             queue_available: true,
             queue_busy: false,
             table_present: false,

@@ -1,4 +1,5 @@
-//! Linux packet engine. Owns one child and the inet iolit nftables table.
+//! Linux packet engine. Owns one child and the inet iolit nftables table, or
+//! the IOLIT_* mangle chains where only iptables exists (Keenetic).
 use super::{Engine, EngineState, capture_output};
 use crate::logging::log_tail;
 use anyhow::{Context, Result, bail, ensure};
@@ -28,6 +29,7 @@ pub struct Nfqws {
     warning: Option<String>,
     /// VPN interfaces the rules leave out.
     tunnels: Vec<String>,
+    firewall: Option<Firewall>,
 }
 
 fn nft(script: &str) -> Result<()> {
@@ -51,6 +53,92 @@ fn nft(script: &str) -> Result<()> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(())
+}
+
+/// The packet filter the capture rules go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Firewall {
+    Nft,
+    Iptables,
+}
+
+fn runs(program: &str, args: &[&str]) -> bool {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// nftables where it exists, iptables otherwise.
+pub(crate) fn firewall() -> Option<Firewall> {
+    if runs("nft", &["list", "tables"]) {
+        Some(Firewall::Nft)
+    } else if runs("iptables", &["-w", "-t", "mangle", "-L", "-n"]) {
+        Some(Firewall::Iptables)
+    } else {
+        None
+    }
+}
+
+/// iptables, plus ip6tables where the system has IPv6 tables.
+fn iptables_programs() -> Vec<&'static str> {
+    let mut programs = vec!["iptables"];
+    if runs("ip6tables", &["-w", "-t", "mangle", "-L", "-n"]) {
+        programs.push("ip6tables");
+    }
+    programs
+}
+
+fn iptables(rules: &[Vec<String>]) -> Result<()> {
+    for program in iptables_programs() {
+        for rule in rules {
+            let output = Command::new(program)
+                .arg("-w")
+                .args(rule)
+                .stdin(Stdio::null())
+                .output()
+                .with_context(|| format!("Не найден {program}"))?;
+            ensure!(
+                output.status.success(),
+                "{program}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Removes the IOLIT_* chains; parts that are already gone are skipped.
+pub(crate) fn iptables_teardown() {
+    for program in iptables_programs() {
+        for rule in nfqws::iptables_teardown() {
+            // A jump may have been inserted twice by an interrupted start.
+            for _ in 0..4 {
+                let removed = Command::new(program)
+                    .arg("-w")
+                    .args(&rule)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if !removed || rule[2] != "-D" {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// The IOLIT_POST chain exists in the IPv4 mangle table.
+pub(crate) fn iptables_present() -> bool {
+    runs(
+        "iptables",
+        &["-w", "-t", "mangle", "-S", nfqws::IPTABLES_CHAINS[0].1],
+    )
 }
 
 fn sync_domains(data: &Path) -> Result<()> {
@@ -88,7 +176,10 @@ impl Nfqws {
     }
     fn remove_table(&self) -> Result<()> {
         if let Some((_, owner)) = &self.owner {
-            owner.remove_table()?;
+            match self.firewall {
+                Some(Firewall::Iptables) => iptables_teardown(),
+                _ => owner.remove_table()?,
+            }
         }
         Ok(())
     }
@@ -133,7 +224,10 @@ impl Engine for Nfqws {
         let owner = recovery::Owner::new(&engine, data)?;
         let pid_arg = format!("--pidfile={}", owner.pidfile(data).display());
         self.tunnels = crate::vpn::linux_tunnels();
+        let firewall = firewall().context("Не найден nft или iptables: установите nftables")?;
+        self.firewall = Some(firewall);
         let rules = owner.rules(&nfqws::nft_rules(&profile, &self.tunnels));
+        let chains = nfqws::iptables_rules(&profile, &self.tunnels);
         self.owner = Some((data.to_path_buf(), owner));
         let mut cmd = Command::new(engine);
         cmd.arg(pid_arg);
@@ -175,7 +269,15 @@ impl Engine for Nfqws {
                 log_tail(&data.join("engine.log")).join("\n")
             );
         }
-        if let Err(error) = nft(&rules) {
+        let applied = match firewall {
+            Firewall::Nft => nft(&rules),
+            Firewall::Iptables => {
+                // Chains left by a crash would make -N fail.
+                iptables_teardown();
+                iptables(&chains)
+            }
+        };
+        if let Err(error) = applied {
             let _ = self.stop();
             return Err(error);
         }
@@ -213,7 +315,11 @@ impl Engine for Nfqws {
         Ok(())
     }
     fn tunnels_changed(&mut self) -> bool {
-        self.child.is_some() && crate::vpn::linux_tunnels() != self.tunnels
+        self.child.is_some()
+            && (crate::vpn::linux_tunnels() != self.tunnels
+                // Keenetic rebuilds its iptables rules on network changes and
+                // drops ours with them; a restart puts them back.
+                || (self.firewall == Some(Firewall::Iptables) && !iptables_present()))
     }
     fn cleanup(&mut self) -> Result<()> {
         self.stop()

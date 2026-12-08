@@ -38,12 +38,19 @@ pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
         .filter(|o| o.status.success())
         .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
         .and_then(|v| v["nftables"].as_array().cloned());
-    let nft_available = tables.is_some();
-    let table_present = tables.is_some_and(|items| {
+    let mut nft_available = tables.is_some();
+    let mut table_present = tables.is_some_and(|items| {
         items
             .iter()
             .any(|v| v["table"]["name"] == "iolit" && v["table"]["family"] == "inet")
     });
+    // Keenetic has iptables only; the engine uses its own chains there.
+    let iptables = !nft_available
+        && crate::engine::nfqws::firewall() == Some(crate::engine::nfqws::Firewall::Iptables);
+    if iptables {
+        nft_available = true;
+        table_present = crate::engine::nfqws::iptables_present();
+    }
     let mut conflicts = Vec::new();
     let ours = fs::metadata(&engine).ok();
     if let Ok(entries) = fs::read_dir("/proc") {
@@ -74,6 +81,7 @@ pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
         queue_available: queues.is_ok(),
         service: facts,
         nft_available,
+        iptables,
         table_present,
         conflicts,
     })

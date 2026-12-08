@@ -1,5 +1,5 @@
 //! Root-owned generation markers identify resources left by an interrupted service.
-use super::nft;
+use super::{Firewall, firewall, iptables_teardown, nft};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -51,6 +51,17 @@ impl Owner {
         )
     }
     pub fn remove_table(&self) -> Result<()> {
+        match firewall() {
+            Some(Firewall::Nft) => self.remove_nft_table(),
+            // IOLIT_* chain names are reserved for Iolit, so no owner check.
+            Some(Firewall::Iptables) => {
+                iptables_teardown();
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+    fn remove_nft_table(&self) -> Result<()> {
         let output = Command::new("nft")
             .args(["-j", "list", "tables"])
             .output()?;

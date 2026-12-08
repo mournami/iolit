@@ -29,8 +29,8 @@ pub trait Engine: Send {
     fn domains_changed(&mut self, _: &Path) -> Result<()> {
         Ok(())
     }
-    /// The running engine left out other VPN tunnels than there are now: it
-    /// needs a restart to leave the new ones alone.
+    /// The running engine left out other VPN tunnels than there are now, or
+    /// the system dropped its firewall rules: it needs a restart.
     fn tunnels_changed(&mut self) -> bool {
         false
     }
