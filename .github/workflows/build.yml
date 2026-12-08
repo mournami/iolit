@@ -171,6 +171,8 @@ jobs:
           npm ci
       - name: Build the Linux archive
         run: sh scripts/build_linux.sh --gui
+      # The window's Linux-only code (graphics workarounds, self-update).
+      - run: cargo clippy -p zapret-desktop --all-targets --locked -- -D warnings
       - name: Bundle and inspect the Linux AppImage
         run: |
           set -eu
