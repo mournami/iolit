@@ -1,6 +1,6 @@
-#[cfg(target_os = "linux")]
-pub mod linux;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, unix))]
 mod serve;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod unix;
 #[cfg(windows)]
 pub mod windows;

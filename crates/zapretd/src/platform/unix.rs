@@ -1,12 +1,17 @@
-//! Linux hosting: a plain foreground process for any init system (systemd,
-//! OpenRC, runit) and a unix socket for the window and `iolitctl`.
+//! Linux and macOS hosting: a plain foreground process for any init system
+//! (systemd, OpenRC, runit, procd, launchd) and a unix socket for the window
+//! and `iolitctl`.
 //!
 //! Layout (see the Linux plan): the program in `/opt/iolit` (`bin/zapretd`,
-//! `runtime/linux`), data in [`zapret_core::LINUX_DATA`], the socket in
-//! [`zapret_core::LINUX_SOCKET`]. Nothing depends on systemd: no sd_notify, no
-//! socket activation, the service creates its own runtime folder.
+//! `runtime/linux`) or the app bundle on macOS (`runtime/macos`), data in
+//! [`zapret_core::UNIX_DATA`], the socket in [`zapret_core::UNIX_SOCKET`].
+//! Nothing depends on systemd: no sd_notify, no socket activation, the service
+//! creates its own runtime folder.
+#[cfg(target_os = "linux")]
+use crate::engine::nfqws::Nfqws as PlatformEngine;
+#[cfg(target_os = "macos")]
+use crate::engine::pf::Pf as PlatformEngine;
 use crate::{
-    engine::nfqws::Nfqws,
     operation::OperationManager,
     selector::NetworkProbes,
     service::{Controller, Daemon},
@@ -42,17 +47,15 @@ pub fn entry(web: bool) -> Result<()> {
     })
 }
 
-/// Effective user id from procfs, so the service needs no libc bindings.
 fn euid() -> Result<u32> {
-    let status = fs::read_to_string("/proc/self/status")?;
-    parse_euid(&status).context("Не удалось узнать пользователя службы")
+    Ok(unsafe { libc::geteuid() })
 }
 
-fn parse_euid(status: &str) -> Option<u32> {
-    // "Uid:\treal\teffective\tsaved\tfs"
-    let line = status.lines().find(|l| l.starts_with("Uid:"))?;
-    line.split_whitespace().nth(2)?.parse().ok()
-}
+/// The strategies this platform's engine runs.
+#[cfg(target_os = "macos")]
+const RUNTIME: &str = "runtime/macos";
+#[cfg(target_os = "linux")]
+const RUNTIME: &str = "runtime/linux";
 
 /// Group id of `name` from an `/etc/group`-format text.
 fn parse_gid(group_file: &str, name: &str) -> Option<u32> {
@@ -75,16 +78,16 @@ fn install_dir() -> Result<PathBuf> {
 /// Binds the control socket: folder `root:iolit 0750`, socket `0660`. Without
 /// the group only root may connect.
 fn bind_socket() -> Result<UnixListener> {
-    let socket = Path::new(zapret_core::LINUX_SOCKET);
+    let socket = Path::new(zapret_core::UNIX_SOCKET);
     let folder = socket.parent().context("Нет папки сокета")?;
     fs::create_dir_all(folder)?;
     let gid = fs::read_to_string("/etc/group")
         .ok()
-        .and_then(|text| parse_gid(&text, zapret_core::LINUX_GROUP));
+        .and_then(|text| parse_gid(&text, zapret_core::UNIX_GROUP));
     if gid.is_none() {
         eprintln!(
             "Группы {} нет: управлять службой сможет только root",
-            zapret_core::LINUX_GROUP
+            zapret_core::UNIX_GROUP
         );
     }
     let mode = if gid.is_some() { 0o750 } else { 0o700 };
@@ -122,19 +125,25 @@ pub fn cleanup() -> Result<()> {
     if euid()? != 0 {
         bail!("Очистка службы требует root");
     }
-    let data = Path::new(zapret_core::LINUX_DATA);
+    let data = Path::new(zapret_core::UNIX_DATA);
     if !data.exists() {
         return Ok(());
     }
     let _lock = service_lock(data)?;
-    tokio::runtime::Runtime::new()?.block_on(Nfqws::recover(data))?;
+    #[cfg(target_os = "linux")]
+    tokio::runtime::Runtime::new()?.block_on(PlatformEngine::recover(data))?;
+    #[cfg(target_os = "macos")]
+    PlatformEngine::recover(data)?;
     Ok(())
 }
 
 async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
+    // The browser interface is for routers.
+    #[cfg(not(target_os = "linux"))]
+    let _ = web;
     // Executable paths come only from the installed program folder.
     let install = install_dir()?;
-    let data = PathBuf::from(zapret_core::LINUX_DATA);
+    let data = PathBuf::from(zapret_core::UNIX_DATA);
     fs::create_dir_all(&data)?;
     // Settings, user domains and the Telegram proxy secret: root only.
     fs::set_permissions(&data, fs::Permissions::from_mode(0o700))?;
@@ -142,8 +151,11 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     // built-in one is used and the bundle updater does not run. The program
     // itself is updated by a new archive, never by the service.
     let _lock = service_lock(&data)?;
-    let engine = Nfqws::recover(&data).await?;
-    let controller = Controller::new(install.join("runtime/linux"), data, engine)?;
+    #[cfg(target_os = "linux")]
+    let engine = PlatformEngine::recover(&data).await?;
+    #[cfg(target_os = "macos")]
+    let engine = PlatformEngine::recover(&data)?;
+    let controller = Controller::new(install.join(RUNTIME), data, engine)?;
     let operations = Arc::new(OperationManager::new(controller.data.clone()));
     let controller = Arc::new(Mutex::new(controller));
     let recovered = operations.recover(&controller).await;
@@ -171,7 +183,7 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     tokio::spawn(crate::health::run(
         operations.clone(),
         controller.clone(),
-        |c: &mut Controller<Nfqws>| NetworkProbes {
+        |c: &mut Controller<PlatformEngine>| NetworkProbes {
             targets: c.targets.clone(),
         },
         shutdown.clone(),
@@ -185,6 +197,7 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
         operations: operations.clone(),
         telegram,
     });
+    #[cfg(target_os = "linux")]
     if web {
         // Without the browser interface the router is still managed over SSH.
         if let Err(e) = crate::web::serve(
@@ -207,20 +220,13 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
         };
         tokio::spawn(super::serve::client(daemon.clone(), stream));
     }
-    let _ = fs::remove_file(zapret_core::LINUX_SOCKET);
+    let _ = fs::remove_file(zapret_core::UNIX_SOCKET);
     super::serve::shutdown(&daemon, &operations).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn effective_uid_is_the_second_field() {
-        let status = "Name:\tzapretd\nUid:\t1000\t0\t0\t0\nGid:\t0\t0\t0\t0\n";
-        assert_eq!(parse_euid(status), Some(0));
-        assert_eq!(parse_euid("Name:\tx\n"), None);
-    }
 
     #[test]
     fn group_id_is_found_by_exact_name() {

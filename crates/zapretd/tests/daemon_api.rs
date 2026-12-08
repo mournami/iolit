@@ -147,7 +147,7 @@ async fn commands_preserve_preferences_busy_gate_and_report_privacy() {
     assert!(!final_state.service.running);
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 #[tokio::test]
 async fn unsupported_platform_never_reports_engine_success() {
     use zapretd::engine::UnsupportedEngine;

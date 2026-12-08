@@ -519,7 +519,7 @@ fn with_composite(mut catalog: Vec<Strategy>, data: &std::path::Path) -> Vec<Str
 /// After the service starts with the bypass on: select again if the saved
 /// strategy was chosen for another engine (see `STRATEGY_ENGINE`). The
 /// selection keeps the bypass on and restores it if nothing works.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) async fn select_after_engine_change<E: Engine + 'static>(
     operations: &Arc<OperationManager>,
     controller: &Arc<Mutex<Controller<E>>>,

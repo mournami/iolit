@@ -21,7 +21,11 @@ pub mod api;
 pub use api::*;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const MAC_SOCKET: &str = "/var/run/zapret-desktop/control.sock";
+/// macOS service socket, data folder and control group: members of `admin`
+/// may connect, as on Linux the `iolit` group.
+pub const MAC_SOCKET: &str = "/var/run/iolit/iolit.sock";
+pub const MAC_DATA: &str = "/Library/Application Support/Iolit";
+pub const MAC_GROUP: &str = "admin";
 /// Linux service socket. The service creates the folder `root:iolit 0750` and
 /// the socket `0660`, so members of the `iolit` group may connect.
 pub const LINUX_SOCKET: &str = "/run/iolit/iolit.sock";
@@ -29,12 +33,24 @@ pub const LINUX_SOCKET: &str = "/run/iolit/iolit.sock";
 pub const LINUX_DATA: &str = "/var/lib/iolit";
 /// Group whose members may control the Linux service without sudo.
 pub const LINUX_GROUP: &str = "iolit";
+/// This platform's service socket, data folder and control group.
+#[cfg(target_os = "macos")]
+pub const UNIX_SOCKET: &str = MAC_SOCKET;
+#[cfg(target_os = "macos")]
+pub const UNIX_DATA: &str = MAC_DATA;
+#[cfg(target_os = "macos")]
+pub const UNIX_GROUP: &str = MAC_GROUP;
+#[cfg(not(target_os = "macos"))]
+pub const UNIX_SOCKET: &str = LINUX_SOCKET;
+#[cfg(not(target_os = "macos"))]
+pub const UNIX_DATA: &str = LINUX_DATA;
+#[cfg(not(target_os = "macos"))]
+pub const UNIX_GROUP: &str = LINUX_GROUP;
 /// Router web interface (`zapretd --web`): its port and, in the data folder,
 /// the file with the access token.
 pub const WEB_PORT: u16 = 8089;
 pub const WEB_TOKEN: &str = "web-token";
 pub const WINDOWS_PIPE: &str = r"\\.\pipe\ZapretDesktop.Control.v1";
-pub const MAC_DATA: &str = "/Library/Application Support/Zapret Desktop";
 
 /// Data folder of a Windows installation inside `program_data`. `install` is
 /// the folder that holds the app; the service runs from `install\runtime`.

@@ -5,6 +5,8 @@ use zapret_core::{Capabilities, Strategy};
 
 #[cfg(target_os = "linux")]
 pub mod nfqws;
+#[cfg(target_os = "macos")]
+pub mod pf;
 #[cfg(windows)]
 pub mod winws;
 
@@ -38,9 +40,9 @@ pub trait Engine: Send {
 }
 
 /// Unsupported platforms must fail rather than simulate a running engine.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub struct UnsupportedEngine;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 impl Engine for UnsupportedEngine {
     const PLATFORM: &'static str = std::env::consts::OS;
     const NAME: &'static str = "unsupported";
@@ -64,7 +66,7 @@ impl Engine for UnsupportedEngine {
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 // Cygwin binaries reliably inherit pipes. Drain both streams even when logging
 // fails, and bound the on-disk diagnostic data independently of engine output.
 pub(super) fn capture_output<R: std::io::Read + Send + 'static>(

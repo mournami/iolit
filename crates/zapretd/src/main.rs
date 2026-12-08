@@ -5,13 +5,21 @@ fn main() -> anyhow::Result<()> {
 #[cfg(target_os = "linux")]
 fn main() -> anyhow::Result<()> {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => zapretd::platform::linux::entry(false),
-        [arg] if arg == "--web" => zapretd::platform::linux::entry(true),
-        [arg] if arg == "--cleanup" => zapretd::platform::linux::cleanup(),
+        [] => zapretd::platform::unix::entry(false),
+        [arg] if arg == "--web" => zapretd::platform::unix::entry(true),
+        [arg] if arg == "--cleanup" => zapretd::platform::unix::cleanup(),
         _ => anyhow::bail!("usage: zapretd [--web | --cleanup]"),
     }
 }
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
-    anyhow::bail!("Платформа не поддерживается. zapretd работает на Windows и Linux.")
+    match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => zapretd::platform::unix::entry(false),
+        [arg] if arg == "--cleanup" => zapretd::platform::unix::cleanup(),
+        _ => anyhow::bail!("usage: zapretd [--cleanup]"),
+    }
+}
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn main() -> anyhow::Result<()> {
+    anyhow::bail!("Платформа не поддерживается. zapretd работает на Windows, Linux и macOS.")
 }
