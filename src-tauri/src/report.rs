@@ -197,7 +197,31 @@ async fn local_facts(out: &mut String, _install: Option<&Path>) {
     section(out, "Ядро", tail(Path::new("/proc/sys/kernel/osrelease")));
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+async fn local_facts(out: &mut String, _install: Option<&Path>) {
+    let version = tokio::process::Command::new("/usr/bin/sw_vers")
+        .output()
+        .await
+        .map_or_else(
+            |e| format!("sw_vers: {e}"),
+            |o| String::from_utf8_lossy(&o.stdout).into_owned(),
+        );
+    section(out, "macOS", version);
+    // What install.sh put in place; the service log is not included.
+    let installed = std::fs::read_to_string("/Library/Iolit/VERSION")
+        .map_or_else(|_| "нет".into(), |v| v.trim().to_string());
+    let job = Path::new("/Library/LaunchDaemons/app.iolit.service.plist").is_file();
+    section(
+        out,
+        "Служба",
+        format!(
+            "Версия в /Library/Iolit: {installed}\nЗадача launchd: {}",
+            if job { "есть" } else { "нет" }
+        ),
+    );
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 async fn local_facts(out: &mut String, _install: Option<&Path>) {
     section(
         out,

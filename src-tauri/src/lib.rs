@@ -166,23 +166,36 @@ async fn export_report(path: PathBuf) -> ApiResult<()> {
 async fn install_service(app: tauri::AppHandle) -> ApiResult<()> {
     #[cfg(target_os = "macos")]
     {
-        let pkg = app
+        // The service archive ships inside the app; its installer needs root,
+        // which macOS grants through its own password prompt.
+        let script = app
             .path()
             .resource_dir()
             .map_err(msg)?
-            .join("runtime/ZapretService.pkg");
-        if !pkg.is_file() {
-            return Err(
-                "Установщик службы не найден. Переустановите приложение из полного пакета.".into(),
-            );
+            .join("service/install.sh");
+        if !script.is_file() {
+            return Err("Установщик службы не найден. Скачайте Iolit заново.".into());
         }
-        let status = tokio::process::Command::new("/usr/bin/open")
-            .arg(pkg)
-            .status()
+        let output = tokio::process::Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "do shell script \"/bin/sh \" & quoted form of (item 1 of argv) with administrator privileges",
+                "-e",
+                "end run",
+            ])
+            .arg(&script)
+            .output()
             .await
             .map_err(msg)?;
-        if !status.success() {
-            return Err("Не удалось открыть установщик".into());
+        if !output.status.success() {
+            let error = String::from_utf8_lossy(&output.stderr);
+            // -128: the password prompt was cancelled.
+            if error.contains("(-128)") {
+                return Err("Установка отменена".into());
+            }
+            return Err(format!("Служба не установилась: {}", error.trim()));
         }
         Ok(())
     }

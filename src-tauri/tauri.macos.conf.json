@@ -1,1 +1,1 @@
-{"bundle":{"resources":{"../resources/runtime/ZapretService.pkg":"runtime/ZapretService.pkg","../licenses/":"licenses/"}}}
+{"bundle":{"resources":{"../work/macos-service/":"service/","../licenses/":"licenses/"}}}
