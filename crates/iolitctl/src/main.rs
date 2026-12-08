@@ -107,7 +107,17 @@ impl Action {
             _ => None,
         }
     }
+
+    /// What Ctrl+C did to the operation.
+    fn cancelled(&self) -> &'static str {
+        match self {
+            Self::Check => "Проверка отменена.",
+            _ => SEARCH_CANCELLED,
+        }
+    }
 }
+
+const SEARCH_CANCELLED: &str = "Отменено. Служба вернула настройку, которая была до подбора.";
 
 struct Flags {
     json: bool,
@@ -228,13 +238,14 @@ fn print(lines: Vec<String>) {
     }
 }
 
-/// Follows a running operation and shows how it ended.
-async fn follow(screen: &Screen<'_>, title: &str, cancel: bool) -> Result<()> {
+/// Follows a running operation and shows how it ended. With `cancelled`,
+/// Ctrl+C cancels the operation and that text says what it undid.
+async fn follow(screen: &Screen<'_>, title: &str, cancelled: Option<&str>) -> Result<()> {
     let outcome = live::Follow {
         theme: screen.theme,
         columns: screen.columns,
         title,
-        cancel,
+        cancel: cancelled.is_some(),
     }
     .run()
     .await?;
@@ -242,10 +253,7 @@ async fn follow(screen: &Screen<'_>, title: &str, cancel: bool) -> Result<()> {
         live::Outcome::Done(state) => state,
         live::Outcome::Cancelled => {
             print(vec![String::new()]);
-            print(screen.result(
-                false,
-                "Отменено. Служба вернула настройку, которая была до подбора.",
-            ));
+            print(screen.result(false, cancelled.unwrap_or(SEARCH_CANCELLED)));
             print(vec![String::new()]);
             return Err(Interrupted.into());
         }
@@ -282,7 +290,15 @@ async fn run(action: Action, screen: &Screen<'_>) -> Result<()> {
         Action::Watch => {
             let state = snapshot().await?;
             if state.operation.busy {
-                follow(screen, "Идёт проверка", false).await?;
+                follow(screen, "Идёт проверка", None).await?;
+            } else if state.operation.stage.is_empty() && state.operation.results.is_empty() {
+                print(vec![String::new()]);
+                print(screen.text(Role::Dim, 2, "Сейчас ничего не проверяется."));
+                print(vec![
+                    String::new(),
+                    screen.hint("iolitctl check", "проверить соединения"),
+                    String::new(),
+                ]);
             } else {
                 print(vec![String::new()]);
                 print(screen.text(
@@ -340,7 +356,7 @@ async fn run(action: Action, screen: &Screen<'_>) -> Result<()> {
         _ => {
             let _: Value = ipc::request_command(action.command()).await?;
             if let Some(title) = action.waits() {
-                return follow(screen, title, true).await;
+                return follow(screen, title, Some(action.cancelled())).await;
             }
             after(action, screen).await?;
         }
@@ -360,7 +376,7 @@ async fn after(action: Action, screen: &Screen<'_>) -> Result<()> {
                 2,
                 "Первое включение: служба сама подберёт стратегию.",
             ));
-            return follow(screen, "Подбираем стратегию", true).await;
+            return follow(screen, "Подбираем стратегию", Some(SEARCH_CANCELLED)).await;
         }
         Action::On => print(screen.result(true, &format!("Обход включён · {}", name()))),
         Action::Off => print(screen.result(true, "Обход выключен")),
@@ -446,7 +462,8 @@ async fn handle(request: Request, flags: &Flags, screen: &Screen<'_>) -> Result<
             }
         }
         Request::Completions(shell) => {
-            print!("{}", completions::script(&shell).unwrap_or_default());
+            let script = completions::script(&shell).unwrap_or_default();
+            let _ = std::io::stdout().lock().write_all(script.as_bytes());
         }
         Request::Web => {
             let links = web_links()?;
@@ -470,10 +487,8 @@ async fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     // Asked by the shell completion scripts while the user types.
     if args.first().is_some_and(|a| a == "__complete") {
-        print!(
-            "{}",
-            completions::lines(&completions::candidates(&args[1..]).await)
-        );
+        let lines = completions::lines(&completions::candidates(&args[1..]).await);
+        let _ = std::io::stdout().lock().write_all(lines.as_bytes());
         return ExitCode::SUCCESS;
     }
     let json_mode = args.iter().any(|s| s == "--json");
