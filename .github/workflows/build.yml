@@ -296,6 +296,55 @@ jobs:
           name: Iolit-OpenWrt-DEVELOPMENT
           path: outputs/iolit-openwrt-*-development.tar.gz
           if-no-files-found: error
+  macos-service:
+    # Phase 5: the Rust service with zapret2's nfqws2 and pf capture.
+    name: macOS service and packet engine
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-service-rust-${{ hashFiles('Cargo.lock') }}
+      - run: brew install luajit
+      - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl --all-targets --locked -- -D warnings
+      - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
+      - name: Build the macOS archive
+        run: sh scripts/build_macos.sh
+      - name: Run the service as root
+        run: |
+          set -eux
+          tar -xzf outputs/iolit-macos-arm64-development.tar.gz -C "$RUNNER_TEMP"
+          iolit="$RUNNER_TEMP/iolit"
+          # Should the engine stop forwarding, the runner keeps its network.
+          (sleep 90; sudo pfctl -a com.apple/iolit -F all) &
+          sudo "$iolit/bin/zapretd" > "$RUNNER_TEMP/zapretd.log" 2>&1 &
+          for _ in $(seq 10); do [ -S /var/run/iolit/iolit.sock ] && break; sleep 1; done
+          ctl="$iolit/bin/iolitctl"
+          "$ctl" --json status | jq -e '.ok and .data.service.platform == "macos"'
+          "$ctl" strategy general
+          "$ctl" on
+          sleep 3
+          "$ctl" --json status | jq -e '.data.service.running'
+          sudo pfctl -a com.apple/iolit -s rules | grep -q 'block out log'
+          curl -fsS -o /dev/null --max-time 20 https://example.com
+          "$ctl" off
+          test -z "$(sudo pfctl -a com.apple/iolit -s rules 2>/dev/null)"
+          if pgrep -x nfqws2; then exit 1; fi
+          sudo pkill -x zapretd
+      - if: always()
+        run: cat "$RUNNER_TEMP/zapretd.log" || true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Iolit-macOS-arm64-DEVELOPMENT
+          path: outputs/iolit-macos-arm64-development.tar.gz
+          if-no-files-found: error
   macos:
     name: Optional frozen macOS package
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos }}
