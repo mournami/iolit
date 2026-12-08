@@ -217,23 +217,37 @@ pub(super) async fn recover(data: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Child, Stdio};
+    use std::{os::unix::process::ExitStatusExt, process::Stdio};
+    use tokio::{
+        io::AsyncReadExt,
+        process::{Child, Command},
+        time::timeout,
+    };
 
-    struct Process(Child);
-    impl Drop for Process {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
+    async fn process(arg: &str) -> Child {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "printf R; read -r answer", arg])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        // Wait until the shell is running before checking /proc/exe and cmdline.
+        let mut stdout = child.stdout.take().unwrap();
+        let ready = timeout(Duration::from_secs(5), stdout.read_u8())
+            .await
+            .expect("test shell did not report readiness")
+            .expect("test shell exited before reporting readiness");
+        assert_eq!(ready, b'R');
+        child
     }
-    fn process(arg: &str) -> Process {
-        Process(
-            Command::new("/bin/sh")
-                .args(["-c", "read answer", arg])
-                .stdin(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        )
+
+    async fn assert_killed(child: &mut Child) {
+        let status = timeout(Duration::from_secs(5), child.wait())
+            .await
+            .expect("registered process was not stopped")
+            .unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
     }
 
     #[tokio::test]
@@ -241,18 +255,19 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let owner = Owner::new(Path::new("/bin/sh"), data.path()).unwrap();
         let arg = format!("--pidfile={}", owner.pidfile(data.path()).display());
-        let ours = process(&arg);
-        let mut other = process("--pidfile=/unrelated");
+        let mut ours = process(&arg).await;
+        let mut other = process("--pidfile=/unrelated").await;
         assert!(owner.matches(
-            &PathBuf::from(format!("/proc/{}", ours.0.id())),
+            &PathBuf::from(format!("/proc/{}", ours.id().unwrap())),
             arg.as_bytes()
         ));
         assert!(!owner.matches(
-            &PathBuf::from(format!("/proc/{}", other.0.id())),
+            &PathBuf::from(format!("/proc/{}", other.id().unwrap())),
             arg.as_bytes()
         ));
         owner.terminate_leftovers(data.path()).await.unwrap();
-        assert!(other.0.try_wait().unwrap().is_none());
+        assert_killed(&mut ours).await;
+        assert!(other.try_wait().unwrap().is_none());
     }
 
     #[tokio::test]
@@ -260,14 +275,14 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let owner = Owner::new(Path::new("/bin/sh"), data.path()).unwrap();
         let arg = format!("--pidfile={}", owner.pidfile(data.path()).display());
-        let mut ours = process(&arg);
-        let mut other = process("--pidfile=/unrelated");
+        let mut ours = process(&arg).await;
+        let mut other = process("--pidfile=/unrelated").await;
         for child in [&other, &ours] {
-            let pid = child.0.id() as i32;
+            let pid = child.id().unwrap() as i32;
             let proc = PathBuf::from(format!("/proc/{pid}"));
             owner.kill_by_pid(pid, &proc, arg.as_bytes()).await.unwrap();
         }
-        assert!(ours.0.wait().is_ok());
-        assert!(other.0.try_wait().unwrap().is_none());
+        assert_killed(&mut ours).await;
+        assert!(other.try_wait().unwrap().is_none());
     }
 }
