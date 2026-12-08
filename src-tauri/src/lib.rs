@@ -2,6 +2,9 @@
 mod report;
 #[cfg(target_os = "linux")]
 mod self_update;
+#[cfg(target_os = "macos")]
+#[path = "self_update_macos.rs"]
+mod self_update;
 
 use std::path::PathBuf;
 use tauri::Manager;
@@ -78,11 +81,11 @@ async fn repair_strategy() -> ApiResult<()> {
 }
 #[tauri::command]
 async fn update_app(app: tauri::AppHandle) -> ApiResult<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         self_update::update(app).await
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = app;
         request_command(DaemonCommand::UpdateApp).await.map_err(msg)

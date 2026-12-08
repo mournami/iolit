@@ -7,6 +7,7 @@
 //! [`zapret_core::UNIX_DATA`], the socket in [`zapret_core::UNIX_SOCKET`].
 //! Nothing depends on systemd: no sd_notify, no socket activation, the service
 //! creates its own runtime folder.
+use crate::app_update::Channel;
 #[cfg(target_os = "linux")]
 use crate::engine::nfqws::Nfqws as PlatformEngine;
 #[cfg(target_os = "macos")]
@@ -30,7 +31,7 @@ use tokio::{
     sync::{Mutex, watch},
 };
 #[cfg(target_os = "linux")]
-use {crate::app_update::Channel, zapret_core::app_update::LinuxPackage};
+use zapret_core::app_update::LinuxPackage;
 
 /// `web`: also serve the browser interface (`zapretd --web`, routers).
 pub fn entry(web: bool) -> Result<()> {
@@ -253,9 +254,8 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     ));
     // The program updates itself where it knows how it was installed
     // (owner's decision, 8.12.2026); routers keep updating by archive.
-    #[cfg(target_os = "linux")]
     if !web && let Some(channel) = channel(&install) {
-        spawn_app_updater(&operations, channel, Path::new(zapret_core::LINUX_DATA)).await;
+        spawn_app_updater(&operations, channel).await;
     }
     let telegram = Arc::new(crate::telegram::Manager::new(
         controller.lock().await.data.clone(),
@@ -293,10 +293,10 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     super::serve::shutdown(&daemon, &operations).await
 }
 
-#[cfg(target_os = "linux")]
 /// How this installation was made: `install.sh` leaves `.init-system` in
 /// `/opt/iolit`, the native packages carry `PACKAGE`. Anything else (Nix, a
 /// distribution's package) is updated by its package manager.
+#[cfg(target_os = "linux")]
 fn channel(install: &Path) -> Option<Channel> {
     if install.join(".init-system").is_file() {
         return Some(Channel::Linux(LinuxPackage::Archive));
@@ -308,23 +308,44 @@ fn channel(install: &Path) -> Option<Channel> {
     }
 }
 
-#[cfg(target_os = "linux")]
-async fn spawn_app_updater(operations: &Arc<OperationManager>, channel: Channel, data: &Path) {
+/// `install.sh` puts the launchd job's file in the program folder; a build
+/// run from elsewhere is not updated.
+#[cfg(target_os = "macos")]
+fn channel(install: &Path) -> Option<Channel> {
+    install.join("launchd").is_dir().then_some(Channel::Mac)
+}
+
+/// Where the update and its markers wait. On a Mac the window reads it too.
+fn updates_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    return Path::new(zapret_core::LINUX_DATA).join(crate::app_update::DIR);
+    #[cfg(target_os = "macos")]
+    return PathBuf::from(zapret_core::MAC_UPDATES);
+}
+
+async fn spawn_app_updater(operations: &Arc<OperationManager>, channel: Channel) {
     let key = crate::updater::public_key();
+    #[cfg(target_os = "macos")]
+    {
+        // Root writes, everyone reads: the window takes its new app from here.
+        let _ = fs::create_dir_all(updates_dir());
+        let _ = fs::set_permissions(updates_dir(), fs::Permissions::from_mode(0o755));
+    }
     match (crate::updater::HttpFetch::new(), key) {
         (Ok(fetch), Some(key)) => {
             let updater = crate::app_update::AppUpdater::new(
                 operations.clone(),
                 channel,
-                data.join(crate::app_update::DIR),
+                updates_dir(),
                 fetch,
                 key,
                 crate::app_update::DEFAULT_SOURCES
                     .map(String::from)
                     .to_vec(),
                 zapret_core::VERSION,
-            )
-            .with_appimage(PathBuf::from(zapret_core::LINUX_APPIMAGE_DIR));
+            );
+            #[cfg(target_os = "linux")]
+            let updater = updater.with_appimage(PathBuf::from(zapret_core::LINUX_APPIMAGE_DIR));
             tokio::spawn(Arc::new(updater).run());
         }
         (Err(e), _) => operations.app.lock().await.error = Some(format!("{e:#}")),
@@ -334,7 +355,6 @@ async fn spawn_app_updater(operations: &Arc<OperationManager>, channel: Channel,
     }
 }
 
-#[cfg(target_os = "linux")]
 /// `zapretd --apply-update`: installs the update the service downloaded,
 /// outside the service (see `app_update::launch`). On failure the reason is
 /// left for the service, which shows it in the window.
@@ -342,7 +362,7 @@ pub fn apply_update() -> Result<()> {
     if euid()? != 0 {
         bail!("Обновление ставится только от root");
     }
-    let dir = Path::new(zapret_core::LINUX_DATA).join(crate::app_update::DIR);
+    let dir = updates_dir();
     let applying = dir.join(crate::app_update::APPLYING);
     fs::write(&applying, std::process::id().to_string())?;
     let result = channel(&install_dir()?)
@@ -357,7 +377,6 @@ pub fn apply_update() -> Result<()> {
     result
 }
 
-#[cfg(target_os = "linux")]
 fn apply(channel: Channel, dir: &Path) -> Result<()> {
     use std::process::Command;
     let key = crate::updater::public_key().context("Ключ подписи обновлений повреждён")?;
@@ -365,7 +384,30 @@ fn apply(channel: Channel, dir: &Path) -> Result<()> {
     let (file, release) = crate::app_update::verified(channel, dir, &key, zapret_core::VERSION)?;
     eprintln!("Ставим Iolit {}", release.version);
     match channel {
+        #[cfg(target_os = "macos")]
+        Channel::Mac => {
+            // The new app carries the service and its install.sh, which
+            // replaces /Library/Iolit, restarts the service and puts the
+            // previous version back on failure.
+            let stage = dir.join("stage");
+            let _ = fs::remove_dir_all(&stage);
+            fs::create_dir_all(&stage)?;
+            run_command(
+                Command::new("/usr/bin/ditto")
+                    .args(["-x", "-k"])
+                    .arg(&file)
+                    .arg(&stage),
+            )?;
+            let result = run_command(
+                Command::new("/bin/sh")
+                    .arg(stage.join("Iolit.app/Contents/Resources/service/install.sh")),
+            );
+            let _ = fs::remove_dir_all(&stage);
+            result
+        }
+        #[cfg(target_os = "linux")]
         Channel::Linux(LinuxPackage::Deb) => run_command(Command::new("dpkg").arg("-i").arg(&file)),
+        #[cfg(target_os = "linux")]
         Channel::Linux(LinuxPackage::Rpm) => run_command(Command::new("rpm").arg("-U").arg(&file)),
         _ => {
             let stage = dir.join("stage");
@@ -387,7 +429,6 @@ fn apply(channel: Channel, dir: &Path) -> Result<()> {
     }
 }
 
-#[cfg(target_os = "linux")]
 /// Runs a fixed command, passing its output on to the log. The error names
 /// the last lines it wrote to stderr.
 fn run_command(command: &mut std::process::Command) -> Result<()> {

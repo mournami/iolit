@@ -41,6 +41,10 @@ pub const LINUX_APPIMAGE_DIR: &str = "/var/cache/iolit";
 /// folder, as Windows does.
 pub const LINUX_BUNDLES: &str = "/var/cache/iolit/bundles";
 pub const MAC_BUNDLES: &str = "/Library/Iolit/bundles";
+/// The Mac app update the service downloaded, with its signed manifest:
+/// written by root only, readable by the window, which replaces its own app
+/// with it.
+pub const MAC_UPDATES: &str = "/Library/Caches/Iolit";
 /// Group whose members may control the Linux service without sudo.
 pub const LINUX_GROUP: &str = "iolit";
 /// This platform's service socket, data folder and control group.

@@ -75,6 +75,8 @@ pub enum Channel {
     /// The Linux manifest and the file this installation was made from:
     /// [`LinuxPackage::Archive`], [`LinuxPackage::Deb`] or [`LinuxPackage::Rpm`].
     Linux(LinuxPackage),
+    /// The macOS manifest and the zipped Iolit.app.
+    Mac,
 }
 
 /// What a verified manifest offers this installation.
@@ -90,6 +92,7 @@ impl Channel {
         match self {
             Self::Windows => MANIFEST_NAME.into(),
             Self::Linux(_) => app_update::linux_manifest_name(std::env::consts::ARCH),
+            Self::Mac => app_update::mac_manifest_name(app_update::mac_arch()),
         }
     }
 
@@ -100,6 +103,7 @@ impl Channel {
             Self::Linux(LinuxPackage::Deb) => "update.deb",
             Self::Linux(LinuxPackage::Rpm) => "update.rpm",
             Self::Linux(_) => "update.tar.gz",
+            Self::Mac => app_update::MAC_APP,
         }
     }
 
@@ -122,6 +126,14 @@ impl Channel {
                     version: manifest.version,
                     file,
                     appimage: manifest.appimage,
+                })
+            }
+            Self::Mac => {
+                let manifest = app_update::verify_mac(envelope, key, app_update::mac_arch())?;
+                Ok(Release {
+                    version: manifest.version,
+                    file: manifest.app,
+                    appimage: None,
                 })
             }
         }
@@ -427,7 +439,14 @@ impl<F: Fetch + 'static> AppUpdater<F> {
         fs::create_dir_all(&self.dir)?;
         // The manifest goes last: a half-written pair never verifies.
         self.clear();
-        write_atomic(&self.dir.join(self.channel.file_name()), &bytes, 0o600)?;
+        // The Mac window replaces its own app with this file, so it is
+        // readable; it is the signed public release either way.
+        let mode = if self.channel == Channel::Mac {
+            0o644
+        } else {
+            0o600
+        };
+        write_atomic(&self.dir.join(self.channel.file_name()), &bytes, mode)?;
         fs::write(self.dir.join(self.channel.manifest_name()), envelope)?;
         Ok(Some(release.version.clone()))
     }
@@ -618,7 +637,33 @@ fn launch(_: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Starts `zapretd --apply-update` in its own session: launchd ends the
+/// service's process group when the installer stops the service.
+#[cfg(target_os = "macos")]
+fn launch(_: &Path) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let log = fs::File::create(Path::new(zapret_core::MAC_UPDATES).join("apply.log"))?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .arg("--apply-update")
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    // SAFETY: setsid is async-signal-safe and touches no memory.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    command.spawn()?;
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn launch(_: &Path) -> Result<()> {
     bail!("Обновление приложения на этой системе не поддерживается")
 }

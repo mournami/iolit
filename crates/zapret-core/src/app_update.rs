@@ -245,6 +245,104 @@ pub fn verified_appimage(
     Ok((path, manifest.version))
 }
 
+/// macOS release for one architecture, in the same `app` release as
+/// `app-manifest-macos-<arch>.json`: the zipped Iolit.app, which carries the
+/// service and its installer. The service installs its part from it; the
+/// window replaces its own app with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MacAppManifest {
+    pub schema: u32,
+    /// Always [`mac_product`] of the architecture.
+    pub product: String,
+    pub version: String,
+    /// `Iolit-<version>-macos-<arch>.zip`.
+    pub app: FileHash,
+}
+
+/// The Mac architecture as the release names it: `arm64`, `x86_64`.
+pub fn mac_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        other => other,
+    }
+}
+
+pub fn mac_product(arch: &str) -> String {
+    format!("iolit-macos-{arch}")
+}
+
+pub fn mac_manifest_name(arch: &str) -> String {
+    format!("app-manifest-macos-{arch}.json")
+}
+
+pub fn mac_file_name(version: &str, arch: &str) -> String {
+    format!("Iolit-{version}-macos-{arch}.zip")
+}
+
+impl MacAppManifest {
+    pub fn new(version: &str, arch: &str, app: &[u8]) -> Result<Self> {
+        let manifest = Self {
+            schema: SCHEMA,
+            product: mac_product(arch),
+            version: version.into(),
+            app: FileHash {
+                path: mac_file_name(version, arch),
+                sha256: bundle::sha256_hex(app),
+            },
+        };
+        manifest.validate(arch)?;
+        Ok(manifest)
+    }
+
+    pub fn validate(&self, arch: &str) -> Result<()> {
+        if self.schema != SCHEMA || self.product != mac_product(arch) {
+            bail!("Это не манифест обновления Iolit для macOS {arch}");
+        }
+        if !valid_version(&self.version) {
+            bail!("Некорректная версия приложения {:?}", self.version);
+        }
+        if self.app.path != mac_file_name(&self.version, arch) {
+            bail!("Неожиданное имя файла обновления {:?}", self.app.path);
+        }
+        if !valid_hash(&self.app.sha256) {
+            bail!("Некорректная контрольная сумма {:?}", self.app.path);
+        }
+        Ok(())
+    }
+}
+
+pub fn verify_mac(envelope: &SignedManifest, key: &[u8; 32], arch: &str) -> Result<MacAppManifest> {
+    let payload = bundle::signed_payload(envelope, key)
+        .context("Подпись обновления приложения недействительна")?;
+    let manifest: MacAppManifest =
+        serde_json::from_slice(&payload).context("Манифест обновления приложения повреждён")?;
+    manifest.validate(arch)?;
+    Ok(manifest)
+}
+
+/// The downloaded app in [`crate::MAC_UPDATES`], next to its signed manifest.
+pub const MAC_APP: &str = "update.zip";
+
+/// The app waiting in `dir` and its version, if its manifest verifies and the
+/// file matches. The service checks it before installing, the window again
+/// before replacing its own app with it.
+pub fn verified_mac_app(
+    dir: &std::path::Path,
+    key: &[u8; 32],
+    arch: &str,
+) -> Result<(std::path::PathBuf, String)> {
+    let envelope: SignedManifest = serde_json::from_slice(
+        &std::fs::read(dir.join(mac_manifest_name(arch))).context("Нет скачанного обновления")?,
+    )?;
+    let manifest = verify_mac(&envelope, key, arch)?;
+    let path = dir.join(MAC_APP);
+    if !matches(&manifest.app, &std::fs::read(&path)?) {
+        bail!("Контрольная сумма скачанного обновления не совпала");
+    }
+    Ok((path, manifest.version))
+}
+
 /// Whether `bytes` is the file `hash` names.
 pub fn matches(hash: &FileHash, bytes: &[u8]) -> bool {
     bundle::sha256_hex(bytes) == hash.sha256
@@ -352,5 +450,24 @@ mod tests {
         for bad in ["", "1..2", "v1", "1.2.3.4.5", "1.-2"] {
             assert!(AppManifest::new(bad, b"x").is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn mac_manifest_names_its_app_and_refuses_linux_ones() {
+        let key = SigningKey::from_bytes(&[3; 32]);
+        let public = *key.verifying_key().as_bytes();
+        let manifest = MacAppManifest::new("0.6.0", "arm64", b"app").unwrap();
+        assert_eq!(manifest.app.path, "Iolit-0.6.0-macos-arm64.zip");
+        let envelope = sign(&serde_json::to_vec(&manifest).unwrap(), &key);
+        assert_eq!(verify_mac(&envelope, &public, "arm64").unwrap(), manifest);
+        assert!(verify_mac(&envelope, &public, "x86_64").is_err());
+        let linux = LinuxAppManifest::new(
+            "0.6.0",
+            "arm64",
+            &[(LinuxPackage::Archive, b"a".as_slice())],
+        )
+        .unwrap();
+        let envelope = sign(&serde_json::to_vec(&linux).unwrap(), &key);
+        assert!(verify_mac(&envelope, &public, "arm64").is_err());
     }
 }

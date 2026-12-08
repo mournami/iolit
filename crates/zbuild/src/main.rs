@@ -28,6 +28,7 @@ const USAGE: &str = "usage:
   zbuild app-release --installer EXE --out DIR [--previous FILE]
                                                (key from ZAPRET_BUNDLE_SIGNING_KEY)
   zbuild app-release-linux --dir DIR [--arch ARCH] [--version V]
+  zbuild app-release-macos --dir DIR [--arch arm64] [--version V]
                                                (key from ZAPRET_BUNDLE_SIGNING_KEY)";
 /// service.bat creates these at first launch; we never run batch files.
 const USER_LISTS: [&str; 3] = [
@@ -180,6 +181,15 @@ fn main() -> Result<()> {
             release::app_release_linux(
                 Path::new(opts.required("dir")?),
                 opts.get("arch").unwrap_or("x86_64"),
+                opts.get("version").unwrap_or(zapret_core::VERSION),
+                &release::signing_key_from_env()?,
+            )
+        }
+        "app-release-macos" => {
+            opts.only(&["dir", "arch", "version"])?;
+            release::app_release_macos(
+                Path::new(opts.required("dir")?),
+                opts.get("arch").unwrap_or("arm64"),
                 opts.get("version").unwrap_or(zapret_core::VERSION),
                 &release::signing_key_from_env()?,
             )

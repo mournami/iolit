@@ -313,6 +313,34 @@ pub fn app_release_linux(dir: &Path, arch: &str, version: &str, key: &SigningKey
     Ok(())
 }
 
+/// Signs `app-manifest-macos-<arch>.json` for `Iolit-<version>-macos-<arch>.zip`
+/// in `dir`.
+pub fn app_release_macos(dir: &Path, arch: &str, version: &str, key: &SigningKey) -> Result<()> {
+    use zapret_core::app_update::{self, MacAppManifest};
+    let path = dir.join(app_update::mac_file_name(version, arch));
+    let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
+    let manifest = MacAppManifest::new(version, arch, &bytes)?;
+    let payload = serde_json::to_vec_pretty(&manifest)?;
+    let envelope = SignedManifest {
+        payload: STANDARD.encode(&payload),
+        signature: STANDARD.encode(key.sign(&payload).to_bytes()),
+    };
+    // The same check the service runs.
+    let verified = app_update::verify_mac(&envelope, key.verifying_key().as_bytes(), arch)?;
+    anyhow::ensure!(
+        app_update::matches(&verified.app, &bytes),
+        "{} changed",
+        verified.app.path
+    );
+    let name = app_update::mac_manifest_name(arch);
+    fs::write(
+        dir.join(&name),
+        serde_json::to_string_pretty(&envelope)? + "\n",
+    )?;
+    println!("{name}: {version}, signed with {}", public_key(key));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
