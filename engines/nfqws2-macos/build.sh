@@ -24,7 +24,8 @@ prefix="${LUAJIT_PREFIX:-$(brew --prefix luajit 2>/dev/null || true)}"
 [ -f "$prefix/lib/libluajit-5.1.a" ] || { echo "LuaJIT not found: set LUAJIT_PREFIX"; exit 1; }
 cd "$src"
 # macOS names: st_mtimespec; getentropy lives in sys/random.h.
-clang -std=gnu99 -O2 -mmacosx-version-min=13.0 -Wno-address-of-packed-member \
+# xcrun: the Apple toolchain with the macOS SDK, whatever clang is on PATH.
+xcrun clang -std=gnu99 -O2 -mmacosx-version-min=13.0 -Wno-address-of-packed-member \
   -Dst_mtim=st_mtimespec -include sys/random.h \
   -I"$prefix/include/luajit-2.1" -o "$out" *.c crypto/*.c \
   "$prefix/lib/libluajit-5.1.a" -lz -lm

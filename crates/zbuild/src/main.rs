@@ -16,6 +16,7 @@ use zapret_core::{bundle::extract_tar_gz, compiler, rotation, targets, youtube_w
 const USAGE: &str = "usage:
   zbuild prepare-windows [--root DIR] [--flowseal-url URL --flowseal-sha256 HEX]
   zbuild prepare-linux --out DIR [--root DIR] [--nfqws FILE]
+  zbuild prepare-macos --out DIR [--root DIR] [--nfqws FILE]
   zbuild bundle --version V --flowseal TAG [--root DIR] [--out DIR]
   zbuild bundle-linux --version V --flowseal TAG [--root DIR] [--out DIR]
   zbuild sign --manifest FILE --out FILE       (key from ZAPRET_BUNDLE_SIGNING_KEY)
@@ -81,12 +82,17 @@ fn main() -> Result<()> {
             };
             prepare_windows(&opts.root()?, source)
         }
-        "prepare-linux" => {
+        "prepare-linux" | "prepare-macos" => {
             opts.only(&["root", "out", "nfqws"])?;
             linux::prepare(
                 &opts.root()?,
                 Path::new(opts.required("out")?),
                 opts.get("nfqws").map(Path::new),
+                if command == "prepare-linux" {
+                    linux::Os::Linux
+                } else {
+                    linux::Os::Macos
+                },
             )
         }
         "bundle" => {

@@ -1,4 +1,6 @@
-//! Prepare the built-in Linux runtime from the same pinned input as Windows.
+//! Prepare the built-in Linux and macOS runtimes from the same pinned input as
+//! Windows. Both run nfqws2 with the same arguments; macOS sees incoming
+//! packets like Linux, so automatic switching rotates the same way.
 use crate::{
     USER_LISTS, compile_strategies, copy_tree, flowseal_archive, single_release_root,
     write_youtube_ws,
@@ -8,7 +10,23 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
 use zapret_core::{bundle::extract_tar_gz, compiler, nfqws, rotation, targets};
 
-pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Os {
+    Linux,
+    Macos,
+}
+
+impl Os {
+    fn name(self) -> &'static str {
+        match self {
+            Os::Linux => "Linux",
+            Os::Macos => "macOS",
+        }
+    }
+}
+
+pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>, os: Os) -> Result<()> {
+    let name = os.name();
     let archive = flowseal_archive(root, None)?;
     let scratch = tempfile::tempdir()?;
     let extracted = scratch.path().join("flowseal");
@@ -17,7 +35,7 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     let (mut catalog, youtube) = compile_strategies(&source)?;
     ensure!(
         !out.exists(),
-        "Linux runtime destination already exists: {}",
+        "{name} runtime destination already exists: {}",
         out.display()
     );
     let parent = out
@@ -26,8 +44,8 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
     let staging = tempfile::tempdir_in(parent)?;
-    fs::create_dir(staging.path().join("linux"))?;
-    let runtime = staging.path().join("linux").canonicalize()?;
+    fs::create_dir(staging.path().join("runtime"))?;
+    let runtime = staging.path().join("runtime").canonicalize()?;
     let runtime_str = runtime.to_str().context("Non-UTF-8 staging path")?;
     let data = scratch.path().to_str().context("Non-UTF-8 scratch path")?;
     fs::write(scratch.path().join("user-domains.txt"), [])?;
@@ -48,16 +66,22 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     }
     for strategy in &mut catalog {
         let profile = match nfqws::translate(strategy, runtime_str, data) {
+            // The macOS engine is zapret2's nfqws2 only.
+            Ok(p) if os == Os::Macos && !p.zapret2 => {
+                strategy.supported = false;
+                strategy.description = "На macOS работают только стратегии Flowseal 2.0".into();
+                continue;
+            }
             Ok(p) => p,
             Err(e) => {
                 strategy.supported = false;
-                strategy.description = format!("Недоступно в Linux: {e}");
+                strategy.description = format!("Недоступно в {name}: {e}");
                 continue;
             }
         };
         add_payloads(&profile, &source, &runtime)?;
         if let Some(engine) = engine {
-            dry_run(engine, &profile, &runtime, &strategy.id)?;
+            dry_run(engine, &profile, &runtime, &strategy.id, os)?;
         }
     }
     // Every "YouTube WS" mode must translate and start too.
@@ -65,14 +89,14 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
         let base = catalog
             .iter()
             .find(|s| s.supported)
-            .context("No supported Linux strategies")?;
+            .with_context(|| format!("No supported {name} strategies"))?;
         for mode in &youtube.modes {
             let variant = youtube.apply(base, &mode.id)?;
             let profile = nfqws::translate(&variant, runtime_str, data)
                 .with_context(|| format!("YouTube mode {}", mode.id))?;
             add_payloads(&profile, &source, &runtime)?;
             if let Some(engine) = engine {
-                dry_run(engine, &profile, &runtime, &mode.id)?;
+                dry_run(engine, &profile, &runtime, &mode.id, os)?;
             }
         }
         write_youtube_ws(&runtime, youtube)?;
@@ -93,13 +117,14 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
                         &profile,
                         &runtime,
                         &format!("{} with switching", strategy.id),
+                        os,
                     )?;
                 }
             }
         }
     }
     let count = catalog.iter().filter(|s| s.supported).count();
-    ensure!(count > 0, "No supported Linux strategies");
+    ensure!(count > 0, "No supported {name} strategies");
     fs::write(
         runtime.join("strategies.json"),
         compiler::catalog_json(&catalog)?,
@@ -109,7 +134,7 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     fs::write(runtime.join(targets::FILE), checks)?;
     fs::rename(&runtime, out)?;
     println!(
-        "Translated {count}/{} pinned strategies for Linux",
+        "Translated {count}/{} pinned strategies for {name}",
         catalog.len()
     );
     Ok(())
@@ -161,9 +186,20 @@ fn add_payloads(profile: &nfqws::Profile, source: &Path, runtime: &Path) -> Resu
     Ok(())
 }
 
-fn dry_run(engine: &Path, profile: &nfqws::Profile, runtime: &Path, what: &str) -> Result<()> {
-    let status = Command::new(engine)
-        .args(["--dry-run", "--qnum=200"])
+fn dry_run(
+    engine: &Path,
+    profile: &nfqws::Profile,
+    runtime: &Path,
+    what: &str,
+    os: Os,
+) -> Result<()> {
+    let mut command = Command::new(engine);
+    command.arg("--dry-run");
+    // The macOS build has no queue to pick: pf and BPF are set by environment.
+    if os == Os::Linux {
+        command.arg("--qnum=200");
+    }
+    let status = command
         .args(&profile.arguments)
         .current_dir(runtime)
         .status()?;
