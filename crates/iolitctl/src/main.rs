@@ -1,5 +1,6 @@
 //! Unprivileged command-line client for the same daemon API used by the window.
 mod art;
+mod completions;
 mod explain;
 mod help;
 mod live;
@@ -37,6 +38,8 @@ enum Request {
     Version,
     Explain(Option<String>),
     Web,
+    /// The completion script for a shell.
+    Completions(String),
     Service(Action),
 }
 
@@ -135,6 +138,9 @@ fn parse(args: &[String]) -> Result<(Request, Flags)> {
         ["explain" | "codes"] => Request::Explain(None),
         ["explain", code] => Request::Explain(Some((*code).into())),
         ["web"] => Request::Web,
+        ["completions", shell] if completions::script(shell).is_some() => {
+            Request::Completions((*shell).into())
+        }
         ["status"] => action(Action::Status),
         ["on"] => action(Action::On),
         ["off"] => action(Action::Off),
@@ -439,6 +445,9 @@ async fn handle(request: Request, flags: &Flags, screen: &Screen<'_>) -> Result<
                 print(screen.explanation(code));
             }
         }
+        Request::Completions(shell) => {
+            print!("{}", completions::script(&shell).unwrap_or_default());
+        }
         Request::Web => {
             let links = web_links()?;
             if flags.json {
@@ -459,6 +468,14 @@ async fn handle(request: Request, flags: &Flags, screen: &Screen<'_>) -> Result<
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    // Asked by the shell completion scripts while the user types.
+    if args.first().is_some_and(|a| a == "__complete") {
+        print!(
+            "{}",
+            completions::lines(&completions::candidates(&args[1..]).await)
+        );
+        return ExitCode::SUCCESS;
+    }
     let json_mode = args.iter().any(|s| s == "--json");
     let no_color = args.iter().any(|s| s == "--no-color");
     let theme = Theme::detect(no_color);

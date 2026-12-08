@@ -218,6 +218,25 @@ pub const GROUPS: &[Group] = &[
                        и QR-код для телефона. Страница открывается только из домашней сети.",
                 examples: &[("iolitctl web", "ссылка")],
             },
+            Command {
+                name: "completions",
+                usage: "completions <shell>",
+                short: "Дополнение команд по Tab в bash, zsh и fish",
+                long: "Печатает скрипт дополнения для оболочки. Пакеты DEB и RPM ставят его \
+                       сами. После установки из архива сохраните скрипт в папку дополнений \
+                       и откройте терминал заново. По Tab дополняются команды, коды ошибок, \
+                       стратегии, режимы видео и свои сайты.",
+                examples: &[
+                    (
+                        "iolitctl completions bash > ~/.local/share/bash-completion/completions/iolitctl",
+                        "bash",
+                    ),
+                    (
+                        "iolitctl completions fish > ~/.config/fish/completions/iolitctl.fish",
+                        "fish",
+                    ),
+                ],
+            },
         ],
     },
 ];
@@ -379,14 +398,17 @@ pub fn command(theme: &Theme, columns: usize, command: &Command) -> Vec<String> 
         ));
     }
     out.push(String::new());
-    out.push(format!(
-        "  {}",
-        t.paint(
-            Role::Dim,
-            "Добавьте --json, чтобы получить ответ для скрипта."
-        )
-    ));
-    out.push(String::new());
+    // A completion script is already text for a shell.
+    if command.name != "completions" {
+        out.push(format!(
+            "  {}",
+            t.paint(
+                Role::Dim,
+                "Добавьте --json, чтобы получить ответ для скрипта."
+            )
+        ));
+        out.push(String::new());
+    }
     out
 }
 

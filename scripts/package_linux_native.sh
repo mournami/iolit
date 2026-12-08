@@ -21,6 +21,8 @@ ln -s /usr/lib/iolit/bin/iolit-gui "$root/usr/bin/iolit-gui"
 sed 's|/opt/iolit|/usr/lib/iolit|g' "$pkg/init/iolit.service" > "$root/usr/lib/systemd/system/iolit.service"
 sed 's|/opt/iolit/bin/iolit-gui|iolit-gui|g' "$pkg/gui/io.zapret.desktop.desktop" > "$root/usr/share/applications/io.zapret.desktop.desktop"
 cp "$pkg/gui/iolit.png" "$root/usr/share/icons/hicolor/128x128/apps/iolit.png"
+install -Dm644 "$pkg/completions/iolitctl.bash" "$root/usr/share/bash-completion/completions/iolitctl"
+install -Dm644 "$pkg/completions/iolitctl.fish" "$root/usr/share/fish/vendor_completions.d/iolitctl.fish"
 printf 'g iolit -\n' > "$root/usr/lib/sysusers.d/iolit.conf"
 printf 'nfnetlink_queue\n' > "$root/usr/lib/modules-load.d/iolit.conf"
 cat > "$stage/pre" <<'HOOK'
@@ -56,6 +58,10 @@ for type in deb rpm; do
   set -- --depends glibc --depends gtk3 --depends webkit2gtk4.1 --depends libayatana-appindicator-gtk3 --depends nftables --depends systemd --depends xdg-utils
   arch=x86_64
  fi
+ # Debian's zsh does not read site-functions; Fedora's has no vendor-completions.
+ rm -rf "$root/usr/share/zsh"
+ if [ "$type" = deb ]; then zsh_dir=vendor-completions; else zsh_dir=site-functions; fi
+ install -Dm644 "$pkg/completions/iolitctl.zsh" "$root/usr/share/zsh/$zsh_dir/_iolitctl"
  output="outputs/Iolit-$version-linux-x86_64.$type"
  fpm -s dir -t "$type" -n iolit -v "$version" --architecture "$arch" --license GPL-3.0-only --url https://github.com/mournami/iolit --maintainer 'Iolit contributors' --description 'Iolit GUI, privileged service and nfqws2 runtime' --before-install "$stage/pre" --after-install "$stage/post" --before-remove "$stage/remove" --after-remove "$stage/removed" "$@" --force --package "$output" -C "$root" .
  (cd outputs && sha256sum "$(basename "$output")" > "$(basename "$output").sha256")

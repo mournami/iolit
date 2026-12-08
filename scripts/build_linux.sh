@@ -31,6 +31,10 @@ stage=$(mktemp -d outputs/.linux-build.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 install -Dm755 "$bin" "$stage/iolit/bin/zapretd"
 install -m755 "$target_dir/$target/release/iolitctl" "$stage/iolit/bin/"
+mkdir "$stage/iolit/completions"
+for shell in bash zsh fish; do
+    "$target_dir/$target/release/iolitctl" completions "$shell" > "$stage/iolit/completions/iolitctl.$shell"
+done
 catalog=contracts/golden/flowseal-2.0.0
 cargo run --locked -p zbuild --target-dir "$target_dir" -- prepare-linux --out "$stage/iolit/runtime/linux" --nfqws "$PWD/work/nfqws2"
 install -m755 work/nfqws2 "$stage/iolit/runtime/linux/bin/nfqws2"
