@@ -16,6 +16,11 @@ pub struct Profile {
     /// For zapret2's `nfqws2` (Flowseal 2.x): other binary, mark option and
     /// packet limits.
     pub zapret2: bool,
+    /// TCP ports whose every outgoing packet the engine must see, not only the
+    /// first ones: `wssize_compensate` (the YouTube video modes) rewrites the
+    /// window of each ACK for the life of the connection. Where it does not,
+    /// the server takes the shrunk window literally and video crawls.
+    pub tcp_every: Vec<RangeInclusive<u16>>,
 }
 
 impl Profile {
@@ -155,7 +160,35 @@ pub fn translate(strategy: &Strategy, runtime: &str, data: &str) -> Result<Profi
         "Missing capture ports"
     );
     ensure!(!profile.arguments.is_empty(), "Missing nfqws profile");
+    profile.tcp_every = every_packet_ports(strategy, &profile.tcp);
     Ok(profile)
+}
+
+/// Ports of the profiles that compensate the window (see `Profile::tcp_every`).
+fn every_packet_ports(
+    strategy: &Strategy,
+    captured: &[RangeInclusive<u16>],
+) -> Vec<RangeInclusive<u16>> {
+    let mut found = Vec::new();
+    for part in strategy.arguments.split(|a| a == "--new") {
+        let compensates = part.iter().any(|a| {
+            a.strip_prefix("--lua-desync=")
+                .is_some_and(|v| v.split(':').next() == Some("wssize_compensate"))
+        });
+        if !compensates {
+            continue;
+        }
+        let own = part
+            .iter()
+            .find_map(|a| a.strip_prefix("--filter-tcp="))
+            .and_then(|v| ports(v).ok());
+        for range in own.unwrap_or_else(|| captured.to_vec()) {
+            if !found.contains(&range) {
+                found.push(range);
+            }
+        }
+    }
+    found
 }
 
 enum Zapret2 {
@@ -223,6 +256,20 @@ fn nft_interface(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
 }
 
+fn nft_ports(ports: &[RangeInclusive<u16>]) -> String {
+    ports
+        .iter()
+        .map(|r| {
+            if r.start() == r.end() {
+                r.start().to_string()
+            } else {
+                format!("{}-{}", r.start(), r.end())
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// An atomic nft transaction. Port numbers come exclusively from the
 /// translator. Packets of the `tunnels` interfaces (VPNs) are never queued:
 /// their traffic is hidden from DPI already, and desync inside breaks it.
@@ -248,18 +295,15 @@ pub fn nft_rules(profile: &Profile, tunnels: &[String]) -> String {
         if ports.is_empty() {
             continue;
         }
-        let ports = ports
-            .iter()
-            .map(|r| {
-                if r.start() == r.end() {
-                    r.start().to_string()
-                } else {
-                    format!("{}-{}", r.start(), r.end())
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let ports = nft_ports(ports);
         let (out, reply) = packet_limits(profile, protocol);
+        // `queue` ends the chain, so this goes before the limited rule.
+        if protocol == "tcp" && !profile.tcp_every.is_empty() {
+            let every = nft_ports(&profile.tcp_every);
+            text.push_str(&format!(
+                "add rule inet iolit postrouting {out_skip}meta mark & 0x40000000 == 0 tcp dport {{ {every} }} ct direction original counter queue num 200 bypass\n"
+            ));
+        }
         text.push_str(&format!(
             "add rule inet iolit postrouting {out_skip}meta mark & 0x40000000 == 0 {protocol} dport {{ {ports} }} ct direction original ct original packets 1-{out} counter queue num 200 bypass\nadd rule inet iolit prerouting {in_skip}meta mark & 0x40000000 == 0 {protocol} sport {{ {ports} }} ct direction reply ct reply packets 1-{reply} counter queue num 200 bypass\n"
         ));
@@ -356,6 +400,13 @@ pub fn iptables_rules(profile: &Profile, tunnels: &[String]) -> Vec<Vec<String>>
         )));
         rules.push(words(&format!(
             "-t mangle -A IOLIT_PRE -i {name} -j RETURN"
+        )));
+    }
+    // As in `nft_rules`: every packet of these ports, before the limited rules.
+    for list in multiport_lists(&profile.tcp_every) {
+        rules.push(words(&format!(
+            "-t mangle -A IOLIT_POST -m mark ! --mark 0x40000000/0x40000000 -p tcp \
+             -m multiport --dports {list} -j NFQUEUE --queue-num 200 --queue-bypass"
         )));
     }
     for (protocol, ports) in [("tcp", &profile.tcp), ("udp", &profile.udp)] {

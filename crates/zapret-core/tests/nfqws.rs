@@ -224,7 +224,7 @@ fn vpn_interfaces_are_left_out_of_the_queue() {
     let tunnels = ["wg0".to_owned(), "tun0".to_owned(), "bad\"name".to_owned()];
     let rules = nfqws::nft_rules(&p, &tunnels);
     let queued: Vec<_> = rules.lines().filter(|l| l.contains("queue num")).collect();
-    assert_eq!(queued.len(), 4);
+    assert_eq!(queued.len(), 5);
     for line in queued {
         let skip = if line.contains(" postrouting ") {
             "oifname != { \"wg0\", \"tun0\" } meta mark"
@@ -243,6 +243,7 @@ fn iptables_rules_follow_the_nft_capture() {
         udp: (1..=10).map(|p| p * 1000..=p * 1000 + 5).collect(),
         arguments: Vec::new(),
         zapret2: true,
+        tcp_every: Vec::new(),
     };
     let rules: Vec<String> = nfqws::iptables_rules(&profile, &["wg0".into(), "bad name".into()])
         .into_iter()
@@ -279,6 +280,54 @@ fn iptables_rules_follow_the_nft_capture() {
         .collect();
     assert_eq!(teardown[0], "-t mangle -D POSTROUTING -j IOLIT_POST");
     assert_eq!(teardown.last().unwrap(), "-t mangle -X IOLIT_PRE");
+}
+
+/// `wssize_compensate` rewrites every ACK of a connection: with only the first
+/// packets queued, video arrived hundreds of times slower on Linux.
+#[test]
+fn window_compensation_queues_every_outgoing_packet_of_its_ports() {
+    let compile = |extra: &[&str]| {
+        let mut args = vec!["--wf-tcp-out=80,443,8443", "--lua-desync=multisplit:pos=1"];
+        args.extend_from_slice(extra);
+        nfqws::translate(&strategy(&args), "$BUNDLE", "$DATA").unwrap()
+    };
+    let video = compile(&[
+        "--new",
+        "--filter-tcp=443",
+        "--lua-desync=wssize_compensate",
+        "--lua-desync=wssize:wsize=1:scale=1",
+    ]);
+    assert_eq!(video.tcp_every, vec![443..=443; 1]);
+    let rules = nfqws::nft_rules(&video, &["wg0".into()]);
+    let queued: Vec<_> = rules.lines().filter(|l| l.contains("queue num")).collect();
+    assert_eq!(
+        queued[0],
+        "add rule inet iolit postrouting oifname != { \"wg0\" } meta mark & 0x40000000 == 0 \
+         tcp dport { 443 } ct direction original counter queue num 200 bypass"
+    );
+    assert!(queued[1].contains("ct original packets 1-20"), "{rules}");
+    let iptables: Vec<String> = nfqws::iptables_rules(&video, &[])
+        .into_iter()
+        .map(|r| r.join(" "))
+        .collect();
+    let every = iptables
+        .iter()
+        .position(|r| r.contains("--dports 443 -j NFQUEUE"))
+        .unwrap();
+    let limited = iptables
+        .iter()
+        .position(|r| r.contains("--connbytes 1:20"))
+        .unwrap();
+    assert!(every < limited, "{iptables:?}");
+
+    // Plain wssize stops by itself at the first data packet.
+    let plain = compile(&[
+        "--new",
+        "--filter-tcp=443",
+        "--lua-desync=wssize:wsize=1:scale=6",
+    ]);
+    assert!(plain.tcp_every.is_empty());
+    assert!(!nfqws::nft_rules(&plain, &[]).contains("original counter"));
 }
 
 #[test]
