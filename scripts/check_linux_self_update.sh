@@ -37,6 +37,12 @@ wait_for() { # seconds jq-expression
     echo "Timed out waiting for: $2" >&2
     return 1
 }
+# Waits for the new version; stops early when the service reports that
+# the update failed.
+installed() {
+    wait_for 180 ".data.version == \"$1\" or ((.data.app.error // \"\") | contains(\"не установилось\") or contains(\"установщик\"))"
+    test "$(state version)" = "$1"
+}
 # Leaves an update where the service's download would, and restarts the
 # service so it offers it.
 offer() { # folder version file name-in-updates
@@ -54,7 +60,7 @@ wait_for 10 ".data.version == \"$v\""
 echo "== archive: offer and install $next"
 offer "$out/b" "$next" "Iolit-$next-linux-x86_64.tar.gz" update.tar.gz
 iolitctl update
-wait_for 180 ".data.version == \"$next\""
+installed "$next"
 test "$(cat /opt/iolit/VERSION)" = "$next"
 test "$(cat /opt/iolit/.init-system)" = systemd
 # The download is gone once the version it offered runs.
@@ -90,7 +96,7 @@ wait_for 30 ".data.version == \"$v\""
 test "$(cat /usr/lib/iolit/PACKAGE)" = deb
 offer "$out/b" "$next" "Iolit-$next-linux-x86_64.deb" update.deb
 iolitctl update
-wait_for 180 ".data.version == \"$next\""
+installed "$next"
 dpkg-query -W -f='${Version}\n' iolit | grep -q "^$next"
 apt-get remove -y iolit
 echo "Self-update checks passed: $v -> $next (archive and .deb), rollback from $after"

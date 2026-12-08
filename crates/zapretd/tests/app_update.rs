@@ -235,6 +235,17 @@ async fn install_runs_the_verified_installer_only() {
     let err = f.updater.install().await.unwrap_err();
     assert!(format!("{err:#}").contains("не установилось"), "{err:#}");
     assert_eq!(launched(&f.updates()), 1);
+    // The next check does not hide why.
+    f.updater.check().await.unwrap();
+    let error = f
+        .operations
+        .app
+        .lock()
+        .await
+        .error
+        .clone()
+        .unwrap_or_default();
+    assert!(error.contains("не установилось"), "{error}");
     let app = f.operations.app.lock().await.clone();
     assert!(!app.installing && app.available.is_some() && app.error.is_some());
 

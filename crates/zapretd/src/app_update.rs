@@ -171,6 +171,9 @@ pub struct AppUpdater<F: Fetch> {
     current: String,
     launch: Launcher,
     install_timeout: Duration,
+    /// The last install failed: its reason stays on screen until the next
+    /// attempt, instead of giving way to the next check's result.
+    install_failed: std::sync::atomic::AtomicBool,
 }
 
 impl<F: Fetch + 'static> AppUpdater<F> {
@@ -194,6 +197,7 @@ impl<F: Fetch + 'static> AppUpdater<F> {
             current: current.into(),
             launch,
             install_timeout: INSTALL_TIMEOUT,
+            install_failed: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -340,15 +344,18 @@ impl<F: Fetch + 'static> AppUpdater<F> {
         };
         let mut app = self.operations.app.lock().await;
         app.last_check = Some(now());
-        app.error = None;
+        let mut error = None;
         match &available {
             Ok(version) => app.available = version.clone(),
-            Err(e) => app.error = Some(format!("{e:#}")),
+            Err(e) => error = Some(format!("{e:#}")),
         }
         match appimage {
             Some(Ok(version)) => app.appimage = version,
-            Some(Err(e)) if app.error.is_none() => app.error = Some(format!("{e:#}")),
+            Some(Err(e)) if error.is_none() => error = Some(format!("{e:#}")),
             _ => {}
+        }
+        if !self.install_failed.load(Ordering::Acquire) {
+            app.error = error;
         }
         available
     }
@@ -469,7 +476,11 @@ impl<F: Fetch + 'static> AppUpdater<F> {
         let result = self.install_inner().await;
         let mut app = self.operations.app.lock().await;
         app.installing = false;
+        self.install_failed
+            .store(result.is_err(), Ordering::Release);
         if let Err(e) = &result {
+            // Also for the service log: the window may not be open.
+            eprintln!("Обновление приложения: {e:#}");
             app.error = Some(format!("{e:#}"));
         }
         result
