@@ -2,9 +2,10 @@ name: App release
 # Publishes an application version (owner's decisions, 14.11 and 15.11.2026).
 # Run by hand after raising the version in Cargo.toml and after "Desktop build
 # and checks" passed on that commit (the first step refuses otherwise). Two places:
-# - release `vX.Y.Z`, marked latest: Windows installer, Linux archive and AppImage;
-# - rolling pre-release `app`: the signed manifests, the installer and the
-#   Linux files that installed copies offer behind «Обновить».
+# - release `vX.Y.Z`, marked latest: Windows installer, Linux archive and
+#   AppImage, the Mac app;
+# - rolling pre-release `app`: the signed manifests, the installer, the
+#   Linux files and the Mac app that installed copies offer behind «Обновить».
 on:
   workflow_dispatch:
     inputs:
@@ -50,6 +51,8 @@ jobs:
           set -euo pipefail
           gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name Iolit-Linux-x86_64-DEVELOPMENT --dir work/linux-release
+          gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name Iolit-macOS-arm64-DEVELOPMENT --dir work/macos-release
       - name: Require the signing key
         shell: bash
         env:
@@ -119,6 +122,10 @@ jobs:
             (cd work/linux-release && sha256sum -c "$asset.sha256")
             cp "work/linux-release/$asset" "work/public/$asset"
           done
+          # The Mac app CI installed and updated on this commit.
+          mac_app="Iolit-$version-macos-arm64.zip"
+          test -s "work/macos-release/$mac_app"
+          cp "work/macos-release/$mac_app" "work/public/$mac_app"
       - name: Sign and publish
         shell: bash
         env:
@@ -174,12 +181,24 @@ jobs:
               | grep -E '^Iolit-.*-linux-.*' | grep -v "^Iolit-$version-linux-"); do
             gh release delete-asset app "$old" --repo "$GITHUB_REPOSITORY" --yes
           done
+          # macOS: the zipped Iolit.app with its own signed manifest.
+          mkdir -p work/app-macos
+          mac_app="Iolit-$version-macos-arm64.zip"
+          cp "work/public/$mac_app" work/app-macos/
+          $zbuild app-release-macos --dir work/app-macos --arch arm64 --version "$version"
+          mac_manifest=work/app-macos/app-manifest-macos-arm64.json
+          gh release upload app --repo "$GITHUB_REPOSITORY" --clobber "work/app-macos/$mac_app"
+          gh release upload app --repo "$GITHUB_REPOSITORY" --clobber "$mac_manifest"
+          for old in $(gh release view app --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+              | grep -E '^Iolit-.*-macos-.*' | grep -v "^Iolit-$version-macos-"); do
+            gh release delete-asset app "$old" --repo "$GITHUB_REPOSITORY" --yes
+          done
           cp "work/app/$installer" work/public/Iolit-Setup.exe
           linux_archive="Iolit-$version-linux-x86_64.tar.gz"
           linux_appimage="Iolit-$version-linux-x86_64.AppImage"
           test -f "work/public/$linux_archive"
           test -f "work/public/$linux_appimage"
-          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" "$linux_appimage" "Iolit-$version-linux-x86_64.deb" "Iolit-$version-linux-x86_64.rpm" > SHA256SUMS)
+          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" "$linux_appimage" "Iolit-$version-linux-x86_64.deb" "Iolit-$version-linux-x86_64.rpm" "$mac_app" > SHA256SUMS)
           sha=$(sha256sum work/public/Iolit-Setup.exe | cut -d' ' -f1)
           {
             if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
@@ -197,6 +216,8 @@ jobs:
             echo
             echo "Linux: с этой версии установка из архива, .deb, .rpm и AppImage обновляется сама, кнопкой «Обновить» на главном экране. С более ранней версии обновитесь один раз вручную."
             echo
+            echo "macOS (Apple Silicon, macOS 13 и новее): скачайте **$mac_app**, распакуйте и перетащите Iolit в «Программы». Приложение не заверено Apple: при первом запуске откройте «Системные настройки» → «Конфиденциальность и безопасность» и нажмите «Всё равно открыть». Службу Iolit установит сам, спросив пароль администратора. Дальше программа обновляется кнопкой «Обновить». Mac-версия пока экспериментальная."
+            echo
             echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео."
             echo
             echo "SHA-256: \`$sha\`"
@@ -204,11 +225,12 @@ jobs:
           } > work/public/notes.md
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --latest --target "$GITHUB_SHA" \
             --title "Iolit $version" --notes-file work/public/notes.md \
-            work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" "work/public/Iolit-$version-linux-x86_64.deb" "work/public/Iolit-$version-linux-x86_64.rpm" work/public/SHA256SUMS
+            work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" "work/public/Iolit-$version-linux-x86_64.deb" "work/public/Iolit-$version-linux-x86_64.rpm" "work/public/$mac_app" work/public/SHA256SUMS
           echo "Published $installer and release v$version"
           # The same files for clients that cannot reach github.com. The
           # AppImage stays out: the branch would come close to GitHub's
           # 100 MB file limit, and the service tries the release for it.
           sh scripts/push_mirror.sh mirror-app work/app/app-manifest.json "work/app/$installer" \
             "$linux_manifest" "work/app-linux/Iolit-$version-linux-x86_64.tar.gz" \
-            "work/app-linux/Iolit-$version-linux-x86_64.deb" "work/app-linux/Iolit-$version-linux-x86_64.rpm"
+            "work/app-linux/Iolit-$version-linux-x86_64.deb" "work/app-linux/Iolit-$version-linux-x86_64.rpm" \
+            "$mac_manifest" "work/app-macos/$mac_app"

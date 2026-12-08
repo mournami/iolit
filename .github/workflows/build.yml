@@ -366,6 +366,11 @@ jobs:
             outputs/iolit-macos-arm64-development.tar.gz
             outputs/Iolit-*-macos-arm64.zip
           if-no-files-found: error
+      # Last: it rebuilds the service with a throwaway key and other versions.
+      - name: Build signed test updates
+        run: sh scripts/build_macos_test_updates.sh work/test-updates
+      - name: The service updates itself (install, rollback, changed download)
+        run: sudo sh scripts/check_macos_self_update.sh work/test-updates
   macos:
     name: Optional frozen macOS package
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos }}
