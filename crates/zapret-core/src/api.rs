@@ -23,6 +23,11 @@ pub enum DaemonCommand {
     SetYoutubeWs {
         mode: String,
     },
+    /// Experimental: per site, try other strategies' techniques where the
+    /// chosen one stops working (`Snapshot::auto_switch`). Kept across restarts.
+    SetAutoSwitch {
+        enabled: bool,
+    },
     Diagnose,
     SelectStrategy,
     /// Selection only for the checks the background check found broken,
@@ -316,6 +321,11 @@ pub struct Snapshot {
     /// `None` when the active bundle has no YouTube video modes.
     #[serde(default)]
     pub youtube_ws: Option<YoutubeWsStatus>,
+    /// Automatic switching, see `SetAutoSwitch`: `None` where the runtime
+    /// lacks it (Windows for now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub auto_switch: Option<bool>,
 }
 
 /// Flowseal's "YouTube WS" switch, see `SetYoutubeWs`.

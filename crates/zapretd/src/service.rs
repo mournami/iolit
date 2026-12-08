@@ -22,6 +22,8 @@ const FIRST_SELECTION: &str = "first-selection";
 /// 2.0 kept the 1.x strategy names for different strategies, so a choice made
 /// for the other engine (or before this file existed) is selected again.
 const STRATEGY_ENGINE: &str = "strategy-engine";
+/// "1" when automatic switching is on (experimental, off by default).
+const AUTO_SWITCH: &str = "auto-switch";
 
 pub struct Controller<E: Engine> {
     pub(crate) root: PathBuf,
@@ -145,16 +147,35 @@ impl<E: Engine> Controller<E> {
     pub(crate) fn stop(&mut self) -> Result<()> {
         self.engine.stop()
     }
-    pub(crate) async fn start(&mut self) -> Result<()> {
+    /// The active strategy as the engine gets it: in the user's video mode,
+    /// with the others' techniques as fallbacks when automatic switching is on.
+    fn engine_strategy(&self) -> Result<Strategy> {
         let strategy = self
             .catalog
             .iter()
             .find(|s| s.id == self.active)
             .context("Стратегия не найдена")?;
-        let strategy = match (&self.youtube, self.youtube_status()) {
-            (Some(modes), Some(status)) => modes.apply(strategy, &status.mode)?,
-            _ => strategy.clone(),
+        let video = |s: &Strategy| match (&self.youtube, self.youtube_status()) {
+            (Some(modes), Some(status)) => modes.apply(s, &status.mode),
+            _ => Ok(s.clone()),
         };
+        let mut strategy = video(strategy)?;
+        if self.auto_switch() == Some(true) {
+            // The others in the user's video mode too, so it never rotates away.
+            let catalog: Vec<Strategy> = self
+                .catalog
+                .iter()
+                .filter(|s| s.supported)
+                .map(video)
+                .collect::<Result<_>>()?;
+            if let Some(rotated) = zapret_core::rotation::from_catalog(&strategy, &catalog) {
+                strategy = rotated;
+            }
+        }
+        Ok(strategy)
+    }
+    pub(crate) async fn start(&mut self) -> Result<()> {
+        let strategy = self.engine_strategy()?;
         self.engine.start(&strategy, &self.root, &self.data).await?;
         self.warning = None;
         Ok(())
@@ -224,6 +245,39 @@ impl<E: Engine> Controller<E> {
             default: modes.default.clone(),
             modes: modes.modes.iter().map(|m| m.id.clone()).collect(),
         })
+    }
+    /// Whether automatic switching is on; `None` where the runtime lacks it.
+    pub(crate) fn auto_switch(&self) -> Option<bool> {
+        let available =
+            self.root
+                .join("lua")
+                .join(zapret_core::rotation::LUA)
+                .is_file()
+                && self.catalog.first().is_some_and(|s| {
+                    strategy::windows_engine(s) == strategy::WindowsEngine::Winws2
+                });
+        available.then(|| {
+            std::fs::read_to_string(self.data.join(AUTO_SWITCH)).is_ok_and(|v| v.trim() == "1")
+        })
+    }
+    async fn set_auto_switch(&mut self, enabled: bool) -> Result<()> {
+        let Some(old) = self.auto_switch() else {
+            bail!("Автоматическое переключение пока есть только на Linux");
+        };
+        if old == enabled {
+            return Ok(());
+        }
+        let file = self.data.join(AUTO_SWITCH);
+        let write = |on: bool| std::fs::write(&file, if on { "1" } else { "0" });
+        write(enabled)?;
+        let running = self.status()?.running;
+        self.stop()?;
+        if running && let Err(e) = self.start().await {
+            write(old)?;
+            let _ = self.start().await;
+            return Err(e);
+        }
+        Ok(())
     }
     async fn set_youtube_ws(&mut self, id: &str) -> Result<()> {
         let modes = self
@@ -509,6 +563,7 @@ impl<E: Engine + 'static> Daemon<E> {
                     app: self.operations.app.lock().await.clone(),
                     telegram: self.telegram.status().await,
                     youtube_ws: controller.youtube_status(),
+                    auto_switch: controller.auto_switch(),
                 }))
             }
             // Its own switch: no engine restart, so no need to wait for a check.
@@ -650,6 +705,9 @@ impl<E: Engine + 'static> Daemon<E> {
                     }
                     DaemonCommand::SetYoutubeWs { mode } => {
                         controller.set_youtube_ws(&mode).await?
+                    }
+                    DaemonCommand::SetAutoSwitch { enabled } => {
+                        controller.set_auto_switch(enabled).await?
                     }
                     DaemonCommand::AddDomain { domain } => controller.add_domain(&domain)?,
                     DaemonCommand::RemoveDomain { domain } => controller.remove_domain(&domain)?,

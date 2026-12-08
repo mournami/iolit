@@ -259,6 +259,33 @@
           ]
         },
         {
+          "description": "Experimental: per site, try other strategies' techniques where the\nchosen one stops working (`Snapshot::auto_switch`). Kept across restarts.",
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "enabled"
+              ]
+            },
+            "cmd": {
+              "type": "string",
+              "const": "set_auto_switch"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cmd",
+            "args"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "cmd": {
@@ -932,6 +959,13 @@
             "installing": false,
             "last_check": null
           }
+        },
+        "auto_switch": {
+          "description": "Automatic switching, see `SetAutoSwitch`: `None` where the runtime\nlacks it (Windows for now).",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "bundle": {
           "$ref": "#/$defs/BundleStatus",

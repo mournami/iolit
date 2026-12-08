@@ -25,6 +25,7 @@ async fn snapshot() -> ApiResult<Snapshot> {
             app: Default::default(),
             telegram: Default::default(),
             youtube_ws: None,
+            auto_switch: None,
         }))
 }
 #[tauri::command]
