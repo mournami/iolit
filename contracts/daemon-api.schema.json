@@ -59,6 +59,14 @@
       "description": "Application updates: found and downloaded by the service, installed only\nwhen the user asks (`UpdateApp`).",
       "type": "object",
       "properties": {
+        "appimage": {
+          "description": "Linux: version of the AppImage the service downloaded and verified\nfor an AppImage window. The window swaps its own file for it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "available": {
           "description": "Newer version downloaded and verified, waiting for `UpdateApp`.",
           "type": [
@@ -310,6 +318,31 @@
           "additionalProperties": false,
           "required": [
             "cmd"
+          ]
+        },
+        {
+          "description": "Looks for a newer application version now, at most once a minute;\nthe window sends it when it opens and when it gets focus. `appimage`:\nthe window runs from an AppImage, so the service also keeps the newest\nAppImage ready for it (`AppUpdate::appimage`). Linux only.",
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "object",
+              "properties": {
+                "appimage": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "cmd": {
+              "type": "string",
+              "const": "check_app_update"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cmd",
+            "args"
           ]
         },
         {
@@ -927,6 +960,7 @@
         "app": {
           "$ref": "#/$defs/AppUpdate",
           "default": {
+            "appimage": null,
             "available": null,
             "error": null,
             "installing": false,

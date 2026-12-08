@@ -12,6 +12,9 @@ RuntimeDirectory=iolit iolit-nfqws
 RuntimeDirectoryMode=0750
 StateDirectory=iolit
 StateDirectoryMode=0700
+# The AppImage the service keeps for an AppImage window; readable by users.
+CacheDirectory=iolit
+CacheDirectoryMode=0755
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_SYS_PTRACE
 NoNewPrivileges=yes
 ProtectSystem=strict

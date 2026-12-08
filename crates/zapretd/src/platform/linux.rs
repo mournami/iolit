@@ -6,6 +6,7 @@
 //! [`zapret_core::LINUX_SOCKET`]. Nothing depends on systemd: no sd_notify, no
 //! socket activation, the service creates its own runtime folder.
 use crate::{
+    app_update::Channel,
     engine::nfqws::Nfqws,
     operation::OperationManager,
     selector::NetworkProbes,
@@ -23,6 +24,7 @@ use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{Mutex, watch},
 };
+use zapret_core::app_update::LinuxPackage;
 
 /// `web`: also serve the browser interface (`zapretd --web`, routers).
 pub fn entry(web: bool) -> Result<()> {
@@ -139,8 +141,7 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     // Settings, user domains and the Telegram proxy secret: root only.
     fs::set_permissions(&data, fs::Permissions::from_mode(0o700))?;
     // Strategy bundles for Linux are not published yet (step L1), so only the
-    // built-in one is used and the bundle updater does not run. The program
-    // itself is updated by a new archive, never by the service.
+    // built-in one is used and the bundle updater does not run.
     let _lock = service_lock(&data)?;
     let engine = Nfqws::recover(&data).await?;
     let controller = Controller::new(install.join("runtime/linux"), data, engine)?;
@@ -176,6 +177,11 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
         },
         shutdown.clone(),
     ));
+    // The program updates itself where it knows how it was installed
+    // (owner's decision, 8.12.2026); routers keep updating by archive.
+    if !web && let Some(channel) = channel(&install) {
+        spawn_app_updater(&operations, channel, Path::new(zapret_core::LINUX_DATA)).await;
+    }
     let telegram = Arc::new(crate::telegram::Manager::new(
         controller.lock().await.data.clone(),
     ));
@@ -211,6 +217,120 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     super::serve::shutdown(&daemon, &operations).await
 }
 
+/// How this installation was made: `install.sh` leaves `.init-system` in
+/// `/opt/iolit`, the native packages carry `PACKAGE`. Anything else (Nix, a
+/// distribution's package) is updated by its package manager.
+fn channel(install: &Path) -> Option<Channel> {
+    if install.join(".init-system").is_file() {
+        return Some(Channel::Linux(LinuxPackage::Archive));
+    }
+    match fs::read_to_string(install.join("PACKAGE")).ok()?.trim() {
+        "deb" => Some(Channel::Linux(LinuxPackage::Deb)),
+        "rpm" => Some(Channel::Linux(LinuxPackage::Rpm)),
+        _ => None,
+    }
+}
+
+async fn spawn_app_updater(operations: &Arc<OperationManager>, channel: Channel, data: &Path) {
+    let key = crate::updater::public_key();
+    match (crate::updater::HttpFetch::new(), key) {
+        (Ok(fetch), Some(key)) => {
+            let updater = crate::app_update::AppUpdater::new(
+                operations.clone(),
+                channel,
+                data.join(crate::app_update::DIR),
+                fetch,
+                key,
+                crate::app_update::DEFAULT_SOURCES
+                    .map(String::from)
+                    .to_vec(),
+                zapret_core::VERSION,
+            )
+            .with_appimage(PathBuf::from(zapret_core::LINUX_APPIMAGE_DIR));
+            tokio::spawn(Arc::new(updater).run());
+        }
+        (Err(e), _) => operations.app.lock().await.error = Some(format!("{e:#}")),
+        (_, None) => {
+            operations.app.lock().await.error = Some("Ключ подписи обновлений повреждён".into())
+        }
+    }
+}
+
+/// `zapretd --apply-update`: installs the update the service downloaded,
+/// outside the service (see `app_update::launch`). On failure the reason is
+/// left for the service, which shows it in the window.
+pub fn apply_update() -> Result<()> {
+    if euid()? != 0 {
+        bail!("Обновление ставится только от root");
+    }
+    let dir = Path::new(zapret_core::LINUX_DATA).join(crate::app_update::DIR);
+    let applying = dir.join(crate::app_update::APPLYING);
+    fs::write(&applying, std::process::id().to_string())?;
+    let result = channel(&install_dir()?)
+        .context("Эту установку обновляет пакетный менеджер")
+        .and_then(|channel| apply(channel, &dir));
+    if let Err(e) = &result {
+        eprintln!("Обновление не установилось: {e:#}");
+        let _ = fs::write(dir.join(crate::app_update::APPLY_ERROR), format!("{e:#}"));
+    }
+    // Last: the restarted service reads the error once this is gone.
+    let _ = fs::remove_file(&applying);
+    result
+}
+
+fn apply(channel: Channel, dir: &Path) -> Result<()> {
+    use std::process::Command;
+    let key = crate::updater::public_key().context("Ключ подписи обновлений повреждён")?;
+    // The same check the service ran before starting this process.
+    let (file, release) = crate::app_update::verified(channel, dir, &key, zapret_core::VERSION)?;
+    eprintln!("Ставим Iolit {}", release.version);
+    match channel {
+        Channel::Linux(LinuxPackage::Deb) => run_command(Command::new("dpkg").arg("-i").arg(&file)),
+        Channel::Linux(LinuxPackage::Rpm) => run_command(Command::new("rpm").arg("-U").arg(&file)),
+        _ => {
+            let stage = dir.join("stage");
+            let _ = fs::remove_dir_all(&stage);
+            fs::create_dir_all(&stage)?;
+            run_command(
+                Command::new("tar")
+                    .arg("-xzf")
+                    .arg(&file)
+                    .arg("-C")
+                    .arg(&stage),
+            )?;
+            // install.sh of the new version: it replaces /opt/iolit, restarts
+            // the service and puts the previous version back on failure.
+            let result = run_command(Command::new("/bin/sh").arg(stage.join("iolit/install.sh")));
+            let _ = fs::remove_dir_all(&stage);
+            result
+        }
+    }
+}
+
+/// Runs a fixed command, passing its output on to the log. The error names
+/// the last lines it wrote to stderr.
+fn run_command(command: &mut std::process::Command) -> Result<()> {
+    let name = command.get_program().to_string_lossy().into_owned();
+    let output = command
+        .stdin(std::process::Stdio::null())
+        .output()
+        .with_context(|| format!("Не удалось запустить {name}"))?;
+    use std::io::Write;
+    let _ = std::io::stdout().write_all(&output.stdout);
+    let _ = std::io::stderr().write_all(&output.stderr);
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let tail: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let tail = tail[tail.len().saturating_sub(3)..].join(" ");
+    bail!("{name} завершился с ошибкой ({}). {tail}", output.status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,6 +340,23 @@ mod tests {
         let status = "Name:\tzapretd\nUid:\t1000\t0\t0\t0\nGid:\t0\t0\t0\t0\n";
         assert_eq!(parse_euid(status), Some(0));
         assert_eq!(parse_euid("Name:\tx\n"), None);
+    }
+
+    #[test]
+    fn installation_kind_decides_the_update_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(channel(dir.path()), None);
+        fs::write(dir.path().join("PACKAGE"), "rpm\n").unwrap();
+        assert_eq!(channel(dir.path()), Some(Channel::Linux(LinuxPackage::Rpm)));
+        fs::write(dir.path().join("PACKAGE"), "deb\n").unwrap();
+        assert_eq!(channel(dir.path()), Some(Channel::Linux(LinuxPackage::Deb)));
+        fs::write(dir.path().join("PACKAGE"), "nix\n").unwrap();
+        assert_eq!(channel(dir.path()), None);
+        fs::write(dir.path().join(".init-system"), "systemd\n").unwrap();
+        assert_eq!(
+            channel(dir.path()),
+            Some(Channel::Linux(LinuxPackage::Archive))
+        );
     }
 
     #[test]

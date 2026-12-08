@@ -443,6 +443,24 @@ async fn update_app_only_when_a_download_waits() {
         panic!()
     };
     assert_eq!(snapshot.app.available.as_deref(), Some("0.2.0"));
+
+    // The window asks for a check when it opens; an AppImage window says so.
+    daemon
+        .dispatch(DaemonCommand::CheckAppUpdate { appimage: true })
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        daemon.operations.check_app.notified(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        daemon
+            .operations
+            .appimage_window
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
 }
 
 fn two_strategy_daemon(dir: &Path) -> (Daemon<TestEngine>, std::path::PathBuf) {

@@ -154,7 +154,7 @@ if [ "$uninstall" = 1 ]; then
         rm -rf "$unit"
     fi
     reload
-    rm -rf "$program"
+    rm -rf "$program" /var/cache/iolit
     if getent group iolit >/dev/null; then
         if command -v groupdel >/dev/null; then groupdel iolit; else delgroup iolit; fi
     fi

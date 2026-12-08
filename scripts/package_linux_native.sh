@@ -45,7 +45,7 @@ HOOK
 cat > "$stage/remove" <<'HOOK'
 #!/bin/sh
 # fpm supplies remove/upgrade for deb, remaining package count for rpm.
-case "${1:-}" in remove|0) if [ -d /run/systemd/system ]; then systemctl disable --now iolit.service || true; fi ;; esac
+case "${1:-}" in remove|0) if [ -d /run/systemd/system ]; then systemctl disable --now iolit.service || true; fi; rm -rf /var/cache/iolit ;; esac
 HOOK
 cat > "$stage/removed" <<'HOOK'
 #!/bin/sh
@@ -63,6 +63,8 @@ for type in deb rpm; do
  rm -rf "$root/usr/share/zsh"
  if [ "$type" = deb ]; then zsh_dir=vendor-completions; else zsh_dir=site-functions; fi
  install -Dm644 "$pkg/completions/iolitctl.zsh" "$root/usr/share/zsh/$zsh_dir/_iolitctl"
+ # Tells the service which package to update itself from.
+ printf '%s\n' "$type" > "$root/usr/lib/iolit/PACKAGE"
  output="outputs/Iolit-$version-linux-x86_64.$type"
  fpm -s dir -t "$type" -n iolit -v "$version" --architecture "$arch" --license GPL-3.0-only --url https://github.com/mournami/iolit --maintainer 'Iolit contributors' --description 'Iolit GUI, privileged service and nfqws2 runtime' --before-install "$stage/pre" --after-install "$stage/post" --before-remove "$stage/remove" --after-remove "$stage/removed" "$@" --force --package "$output" -C "$root" .
  (cd outputs && sha256sum "$(basename "$output")" > "$(basename "$output").sha256")

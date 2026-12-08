@@ -121,7 +121,9 @@ pub(crate) fn same_origin(head: &Head) -> bool {
 /// window runs on, which here is the router, not the person's computer.
 pub(crate) fn allowed(command: &DaemonCommand) -> Result<()> {
     match command {
-        DaemonCommand::UpdateApp => bail!("Iolit на роутере обновляется архивом: install.sh"),
+        DaemonCommand::UpdateApp | DaemonCommand::CheckAppUpdate { .. } => {
+            bail!("Iolit на роутере обновляется архивом: install.sh")
+        }
         DaemonCommand::SetTelegramProxy { .. } => {
             bail!("Прокси для Telegram на роутере пока не поддерживается")
         }

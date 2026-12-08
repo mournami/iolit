@@ -555,6 +555,15 @@ impl<E: Engine + 'static> Daemon<E> {
                 }
                 Ok(DaemonResponse::Empty(()))
             }
+            DaemonCommand::CheckAppUpdate { appimage } => {
+                if appimage {
+                    self.operations
+                        .appimage_window
+                        .store(true, std::sync::atomic::Ordering::Release);
+                }
+                self.operations.check_app.notify_one();
+                Ok(DaemonResponse::Empty(()))
+            }
             // On the first enable the service also picks the strategy, so a
             // new user needs one button, not two.
             DaemonCommand::Enable => {

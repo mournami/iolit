@@ -229,14 +229,22 @@ impl HttpFetch {
                 .user_agent(concat!("Iolit/", env!("CARGO_PKG_VERSION")))
                 .https_only(true)
                 .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(120))
                 .build()?,
         ))
     }
 }
 impl Fetch for HttpFetch {
     async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>> {
-        let mut response = self.0.get(url).send().await?.error_for_status()?;
+        // Two minutes, plus time for large files at 128 KiB/s: the Linux
+        // AppImage is about 80 MiB.
+        let timeout = Duration::from_secs(120 + limit as u64 / (128 << 10));
+        let mut response = self
+            .0
+            .get(url)
+            .timeout(timeout)
+            .send()
+            .await?
+            .error_for_status()?;
         if response.content_length().is_some_and(|n| n > limit as u64) {
             bail!("Файл слишком большой");
         }
