@@ -1,6 +1,8 @@
 /** Window theme. Stored only in this window's local storage, never sent anywhere. */
 import { flushSync } from 'svelte';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { appearance } from './appearance.svelte';
+import { tauri } from './transport';
 
 export type ThemeChoice = 'dark' | 'light' | 'system';
 
@@ -40,6 +42,10 @@ class Theme {
         const resolved = this.resolved;
         document.documentElement.dataset.theme = resolved;
         appearance.apply(resolved);
+        // The window shows its own colour where WebKit has not drawn yet, e.g.
+        // right after the window grows: keep it the page's background.
+        const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+        if (tauri && bg) void getCurrentWindow().setBackgroundColor(bg).catch(console.warn);
       });
     });
   }
