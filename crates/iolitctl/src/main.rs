@@ -4,6 +4,7 @@ mod completions;
 mod explain;
 mod help;
 mod live;
+mod man;
 mod term;
 mod view;
 
@@ -485,6 +486,11 @@ async fn handle(request: Request, flags: &Flags, screen: &Screen<'_>) -> Result<
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    // The manual page, built into the Linux packages.
+    if args.first().is_some_and(|a| a == "__man") {
+        let _ = std::io::stdout().lock().write_all(man::page().as_bytes());
+        return ExitCode::SUCCESS;
+    }
     // Asked by the shell completion scripts while the user types.
     if args.first().is_some_and(|a| a == "__complete") {
         let lines = completions::lines(&completions::candidates(&args[1..]).await);

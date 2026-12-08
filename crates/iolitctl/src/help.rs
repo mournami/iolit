@@ -241,7 +241,7 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
-const FLAGS: &[(&str, &str)] = &[
+pub const FLAGS: &[(&str, &str)] = &[
     (
         "--json",
         "Ответ в JSON для скриптов: {\"ok\": …, \"data\": …}",

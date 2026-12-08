@@ -23,6 +23,7 @@ sed 's|/opt/iolit/bin/iolit-gui|iolit-gui|g' "$pkg/gui/io.zapret.desktop.desktop
 cp "$pkg/gui/iolit.png" "$root/usr/share/icons/hicolor/128x128/apps/iolit.png"
 install -Dm644 "$pkg/completions/iolitctl.bash" "$root/usr/share/bash-completion/completions/iolitctl"
 install -Dm644 "$pkg/completions/iolitctl.fish" "$root/usr/share/fish/vendor_completions.d/iolitctl.fish"
+install -Dm644 "$pkg/man/iolitctl.1.gz" "$root/usr/share/man/man1/iolitctl.1.gz"
 printf 'g iolit -\n' > "$root/usr/lib/sysusers.d/iolit.conf"
 printf 'nfnetlink_queue\n' > "$root/usr/lib/modules-load.d/iolit.conf"
 cat > "$stage/pre" <<'HOOK'

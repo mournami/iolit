@@ -35,6 +35,8 @@ mkdir "$stage/iolit/completions"
 for shell in bash zsh fish; do
     "$target_dir/$target/release/iolitctl" completions "$shell" > "$stage/iolit/completions/iolitctl.$shell"
 done
+mkdir "$stage/iolit/man"
+"$target_dir/$target/release/iolitctl" __man | gzip -9n > "$stage/iolit/man/iolitctl.1.gz"
 catalog=contracts/golden/flowseal-2.0.0
 cargo run --locked -p zbuild --target-dir "$target_dir" -- prepare-linux --out "$stage/iolit/runtime/linux" --nfqws "$PWD/work/nfqws2"
 install -m755 work/nfqws2 "$stage/iolit/runtime/linux/bin/nfqws2"
