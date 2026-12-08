@@ -252,6 +252,11 @@ jobs:
             outputs/Iolit-*-linux-x86_64.rpm
             outputs/Iolit-*-linux-x86_64.rpm.sha256
           if-no-files-found: error
+      # Last: it rebuilds the service with a throwaway key and other versions.
+      - name: Build signed test updates
+        run: sh scripts/build_linux_test_updates.sh work/test-updates
+      - name: The service updates itself (archive, rollback, .deb)
+        run: sudo sh scripts/check_linux_self_update.sh work/test-updates
   openwrt:
     # Router archives: static aarch64/armv7 service and CLI, upstream nfqws2.
     name: OpenWrt router archives
