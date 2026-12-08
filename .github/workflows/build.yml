@@ -317,29 +317,36 @@ jobs:
       - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
       - name: Build the macOS archive
         run: sh scripts/build_macos.sh
-      - name: Run the service as root
+      - name: Install, run and remove the service
         run: |
           set -eux
           tar -xzf outputs/iolit-macos-arm64-development.tar.gz -C "$RUNNER_TEMP"
-          iolit="$RUNNER_TEMP/iolit"
           # Should the engine stop forwarding, the runner keeps its network.
-          (sleep 90; sudo pfctl -a com.apple/iolit -F all) &
-          sudo "$iolit/bin/zapretd" > "$RUNNER_TEMP/zapretd.log" 2>&1 &
-          for _ in $(seq 10); do [ -S /var/run/iolit/iolit.sock ] && break; sleep 1; done
-          ctl="$iolit/bin/iolitctl"
+          (sleep 120; sudo pfctl -a com.apple/iolit -F all) &
+          sudo sh "$RUNNER_TEMP/iolit/install.sh"
+          launchctl print system/app.iolit.service > /dev/null
+          ctl=/usr/local/bin/iolitctl
           "$ctl" --json status | jq -e '.ok and .data.service.platform == "macos"'
           "$ctl" strategy general
           "$ctl" on
           sleep 3
           "$ctl" --json status | jq -e '.data.service.running'
-          sudo pfctl -a com.apple/iolit -s rules | grep -q 'block out log'
+          sudo pfctl -a com.apple/iolit -s rules | grep -q 'log (all, to pflog'
           curl -fsS -o /dev/null --max-time 20 https://example.com
+          # The installer replaces a running installation and keeps the state.
+          sudo sh "$RUNNER_TEMP/iolit/install.sh"
+          sleep 3
+          "$ctl" --json status | jq -e '.data.service.running'
           "$ctl" off
           test -z "$(sudo pfctl -a com.apple/iolit -s rules 2>/dev/null)"
           if pgrep -x nfqws2; then exit 1; fi
-          sudo pkill -x zapretd
+          sudo sh /Library/Iolit/install.sh --uninstall --purge
+          if launchctl print system/app.iolit.service > /dev/null 2>&1; then exit 1; fi
+          test ! -e /Library/Iolit
+          test ! -e /usr/local/bin/iolitctl
+          test ! -e "/Library/Application Support/Iolit"
       - if: always()
-        run: cat "$RUNNER_TEMP/zapretd.log" || true
+        run: sudo cat /var/log/iolit.log || true
       - uses: actions/upload-artifact@v6
         with:
           name: Iolit-macOS-arm64-DEVELOPMENT
