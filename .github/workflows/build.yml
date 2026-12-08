@@ -312,11 +312,16 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-${{ runner.arch }}-service-rust-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
       - run: brew install luajit
+      - run: npm ci
       - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl --all-targets --locked -- -D warnings
       - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
-      - name: Build the macOS archive
-        run: sh scripts/build_macos.sh
+      - name: Build the macOS archive and app
+        run: sh scripts/build_macos.sh --gui
       - name: Install, run and remove the service
         run: |
           set -eux
@@ -350,7 +355,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: Iolit-macOS-arm64-DEVELOPMENT
-          path: outputs/iolit-macos-arm64-development.tar.gz
+          path: |
+            outputs/iolit-macos-arm64-development.tar.gz
+            outputs/Iolit-*-macos-arm64.zip
           if-no-files-found: error
   macos:
     name: Optional frozen macOS package
