@@ -72,7 +72,9 @@ enum Action {
 impl Action {
     fn command(&self) -> DaemonCommand {
         match self {
-            Self::Status | Self::Watch | Self::Strategies | Self::Update => DaemonCommand::Snapshot,
+            Self::Status | Self::Watch | Self::Strategies => DaemonCommand::Snapshot,
+            // `run` reads the snapshot first to say which version it installs.
+            Self::Update => DaemonCommand::UpdateApp,
             Self::Youtube(None) | Self::Telegram(None) => DaemonCommand::Snapshot,
             Self::On => DaemonCommand::Enable,
             Self::Off => DaemonCommand::Disable,
@@ -576,6 +578,10 @@ mod tests {
         assert_eq!(action("strategy"), Action::Strategies);
         // Scripts in the repository rely on these.
         assert!(matches!(action("check").command(), DaemonCommand::Diagnose));
+        assert!(matches!(
+            action("update").command(),
+            DaemonCommand::UpdateApp
+        ));
         assert!(matches!(
             action("report /tmp/r.json").command(),
             DaemonCommand::Report
