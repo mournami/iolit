@@ -118,6 +118,28 @@ impl Owner {
             && fs::read(proc.join("cmdline"))
                 .is_ok_and(|args| args.split(|b| *b == 0).any(|a| a == pid_arg))
     }
+    /// Without pidfd: the identity is checked right before the signal, so
+    /// only a PID reused in that instant could be hit.
+    async fn kill_by_pid(&self, pid: i32, proc: &Path, pid_arg: &[u8]) -> Result<()> {
+        if !self.matches(proc, pid_arg) {
+            return Ok(());
+        }
+        if unsafe { libc::kill(pid, libc::SIGKILL) } < 0 {
+            let error = std::io::Error::last_os_error();
+            ensure!(
+                error.raw_os_error() == Some(libc::ESRCH),
+                "Не удалось остановить прежний nfqws: {error}"
+            );
+        }
+        // A killed process loses its exe link, even while it waits to be reaped.
+        for _ in 0..100 {
+            if !self.matches(proc, pid_arg) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        anyhow::bail!("Не удалось остановить прежний nfqws")
+    }
     async fn terminate_leftovers(&self, data: &Path) -> Result<()> {
         let arg = format!("--pidfile={}", self.pidfile(data).display());
         for entry in fs::read_dir("/proc")? {
@@ -129,10 +151,15 @@ impl Owner {
             let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
             if fd < 0 {
                 let error = std::io::Error::last_os_error();
-                if error.raw_os_error() == Some(libc::ESRCH) {
-                    continue;
+                match error.raw_os_error() {
+                    Some(libc::ESRCH) => continue,
+                    // Kernels before 5.3 (Keenetic runs 3.10 and 4.9).
+                    Some(libc::ENOSYS) => {
+                        self.kill_by_pid(pid, &entry.path(), arg.as_bytes()).await?;
+                        continue;
+                    }
+                    _ => return Err(error.into()),
                 }
-                return Err(error.into());
             }
             let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
             if !self.matches(&entry.path(), arg.as_bytes()) {
@@ -225,6 +252,22 @@ mod tests {
             arg.as_bytes()
         ));
         owner.terminate_leftovers(data.path()).await.unwrap();
+        assert!(other.0.try_wait().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn old_kernels_kill_by_pid_after_checking_identity() {
+        let data = tempfile::tempdir().unwrap();
+        let owner = Owner::new(Path::new("/bin/sh"), data.path()).unwrap();
+        let arg = format!("--pidfile={}", owner.pidfile(data.path()).display());
+        let mut ours = process(&arg);
+        let mut other = process("--pidfile=/unrelated");
+        for child in [&other, &ours] {
+            let pid = child.0.id() as i32;
+            let proc = PathBuf::from(format!("/proc/{pid}"));
+            owner.kill_by_pid(pid, &proc, arg.as_bytes()).await.unwrap();
+        }
+        assert!(ours.0.wait().is_ok());
         assert!(other.0.try_wait().unwrap().is_none());
     }
 }
