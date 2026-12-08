@@ -125,6 +125,9 @@ impl Screen<'_> {
         if let Some(video) = &snapshot.youtube_ws {
             out.push(self.field("Видео", t.paint(Role::Text, mode_name(&video.mode))));
         }
+        if snapshot.auto_switch == Some(true) {
+            out.push(self.field("Приёмы", t.paint(Role::Text, "автопереключение")));
+        }
         if snapshot.telegram.enabled {
             let text = if snapshot.telegram.running {
                 "прокси включён"
@@ -429,6 +432,42 @@ impl Screen<'_> {
                 out.push(self.hint(command, purpose));
             }
         }
+        out.push(String::new());
+        out
+    }
+
+    pub fn auto_switch(&self, snapshot: &Snapshot) -> Vec<String> {
+        let t = self.theme;
+        let mut out = vec![
+            String::new(),
+            self.title("Автопереключение приёмов"),
+            String::new(),
+        ];
+        let Some(enabled) = snapshot.auto_switch else {
+            out.extend(self.text(Role::Dim, 2, "Пока есть только на Linux и роутерах."));
+            out.push(String::new());
+            return out;
+        };
+        let state = if enabled {
+            t.bold(Role::Ok, "● включено")
+        } else {
+            t.paint(Role::Dim, "○ выключено")
+        };
+        out.push(self.field("Состояние", state));
+        out.push(String::new());
+        out.extend(self.text(
+            Role::Dim,
+            2,
+            "Где выбранная стратегия перестала работать, движок пробует для этого \
+             сайта приёмы других стратегий. Эксперимент.",
+        ));
+        out.push(String::new());
+        let (command, purpose) = if enabled {
+            ("iolitctl auto off", "выключить")
+        } else {
+            ("iolitctl auto on", "включить")
+        };
+        out.push(self.hint(command, purpose));
         out.push(String::new());
         out
     }

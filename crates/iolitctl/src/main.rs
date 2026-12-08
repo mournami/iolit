@@ -63,6 +63,7 @@ enum Action {
     RemoveDomain(String),
     Youtube(Option<String>),
     Telegram(Option<bool>),
+    Auto(Option<bool>),
     Dns(bool),
     Update,
     Logs,
@@ -73,7 +74,9 @@ impl Action {
     fn command(&self) -> DaemonCommand {
         match self {
             Self::Status | Self::Watch | Self::Strategies | Self::Update => DaemonCommand::Snapshot,
-            Self::Youtube(None) | Self::Telegram(None) => DaemonCommand::Snapshot,
+            Self::Youtube(None) | Self::Telegram(None) | Self::Auto(None) => {
+                DaemonCommand::Snapshot
+            }
             Self::On => DaemonCommand::Enable,
             Self::Off => DaemonCommand::Disable,
             Self::Select => DaemonCommand::SelectStrategy,
@@ -93,6 +96,7 @@ impl Action {
             },
             Self::Youtube(Some(mode)) => DaemonCommand::SetYoutubeWs { mode: mode.clone() },
             Self::Telegram(Some(enabled)) => DaemonCommand::SetTelegramProxy { enabled: *enabled },
+            Self::Auto(Some(enabled)) => DaemonCommand::SetAutoSwitch { enabled: *enabled },
             Self::Dns(enabled) => DaemonCommand::SetSecureDns { enabled: *enabled },
             Self::Logs => DaemonCommand::Logs,
             Self::Report(_) => DaemonCommand::Report,
@@ -170,6 +174,8 @@ fn parse(args: &[String]) -> Result<(Request, Flags)> {
         ["youtube", mode] => action(Action::Youtube(Some((*mode).into()))),
         ["telegram"] => action(Action::Telegram(None)),
         ["telegram", state] if switch(state).is_some() => action(Action::Telegram(switch(state))),
+        ["auto"] => action(Action::Auto(None)),
+        ["auto", state] if switch(state).is_some() => action(Action::Auto(switch(state))),
         ["dns", state] if switch(state).is_some() => {
             action(Action::Dns(switch(state).unwrap_or_default()))
         }
@@ -288,6 +294,7 @@ async fn run(action: Action, screen: &Screen<'_>) -> Result<()> {
         Action::Strategies => print(screen.strategies(&snapshot().await?)),
         Action::Youtube(None) => print(screen.video(&snapshot().await?)),
         Action::Telegram(None) => print(screen.telegram(&snapshot().await?)),
+        Action::Auto(None) => print(screen.auto_switch(&snapshot().await?)),
         Action::Watch => {
             let state = snapshot().await?;
             if state.operation.busy {
@@ -392,6 +399,7 @@ async fn after(action: Action, screen: &Screen<'_>) -> Result<()> {
         Action::RemoveDomain(domain) => print(screen.result(true, &format!("Убран {domain}"))),
         Action::Youtube(_) => print(screen.video(&state)),
         Action::Telegram(_) => print(screen.telegram(&state)),
+        Action::Auto(_) => print(screen.auto_switch(&state)),
         Action::Dns(true) => print(screen.result(true, "Защищённый DNS включён")),
         Action::Dns(false) => {
             print(screen.result(true, "Защищённый DNS выключен, прежние настройки вернулись"))
@@ -572,6 +580,7 @@ mod tests {
             Request::Explain(Some("wd-busy".into()))
         );
         assert_eq!(action("telegram on"), Action::Telegram(Some(true)));
+        assert_eq!(action("auto off"), Action::Auto(Some(false)));
         assert_eq!(action("domains list"), Action::Domains);
         assert_eq!(action("strategy"), Action::Strategies);
         // Scripts in the repository rely on these.

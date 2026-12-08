@@ -115,7 +115,7 @@ pub async fn candidates(typed: &[String]) -> Vec<(String, String)> {
             ("remove", "убрать сайт"),
             ("list", "показать список"),
         ]),
-        ["telegram"] | ["dns"] => fixed(&[("on", "включить"), ("off", "выключить")]),
+        ["telegram"] | ["dns"] | ["auto"] => fixed(&[("on", "включить"), ("off", "выключить")]),
         ["completions"] => SHELLS
             .iter()
             .map(|s| ((*s).to_owned(), String::new()))
