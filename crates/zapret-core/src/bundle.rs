@@ -17,6 +17,22 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// Public half of the signing key, committed in the repository. The private
+/// half exists only as the `BUNDLE_SIGNING_KEY` CI secret and with the owner.
+/// The same key signs application updates (`crate::app_update`); the Linux
+/// AppImage window checks its own update with it too.
+const PUBLIC_KEY: &str = include_str!("../../../resources/bundle-public-key.txt");
+
+/// Key that downloads must be signed with. `None` only if the committed file
+/// is broken; such a build never updates.
+pub fn public_key() -> Option<[u8; 32]> {
+    decode_key(PUBLIC_KEY)
+}
+
+pub fn decode_key(text: &str) -> Option<[u8; 32]> {
+    STANDARD.decode(text.trim()).ok()?.try_into().ok()
+}
+
 pub const MANIFEST_SCHEMA: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

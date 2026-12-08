@@ -261,6 +261,56 @@ pub fn changes(base: &Path, new: &Path) -> Result<String> {
     Ok(text)
 }
 
+/// Signed Linux update next to the release files in `dir`:
+/// `Iolit-<version>-linux-<arch>.tar.gz` (required) and the `.deb`, `.rpm` and
+/// `.AppImage` of the same name when present. Writes
+/// `app-manifest-linux-<arch>.json` into `dir`; the files are uploaded to
+/// the `app` release under the same names.
+pub fn app_release_linux(dir: &Path, arch: &str, version: &str, key: &SigningKey) -> Result<()> {
+    use zapret_core::app_update::{self, LinuxAppManifest, LinuxPackage};
+    let mut files = Vec::new();
+    for kind in [
+        LinuxPackage::Archive,
+        LinuxPackage::Deb,
+        LinuxPackage::Rpm,
+        LinuxPackage::AppImage,
+    ] {
+        let path = dir.join(kind.file_name(version, arch));
+        if path.exists() || kind == LinuxPackage::Archive {
+            files.push((
+                kind,
+                fs::read(&path).with_context(|| path.display().to_string())?,
+            ));
+        }
+    }
+    let refs: Vec<_> = files.iter().map(|(k, b)| (*k, b.as_slice())).collect();
+    let manifest = LinuxAppManifest::new(version, arch, &refs)?;
+    let payload = serde_json::to_vec_pretty(&manifest)?;
+    let envelope = SignedManifest {
+        payload: STANDARD.encode(&payload),
+        signature: STANDARD.encode(key.sign(&payload).to_bytes()),
+    };
+    // The same check the service runs.
+    let verified = app_update::verify_linux(&envelope, key.verifying_key().as_bytes(), arch)?;
+    for (kind, bytes) in &files {
+        let hash = verified
+            .file(*kind)
+            .context("file missing from the manifest")?;
+        anyhow::ensure!(app_update::matches(hash, bytes), "{} changed", hash.path);
+    }
+    let name = app_update::linux_manifest_name(arch);
+    fs::write(
+        dir.join(&name),
+        serde_json::to_string_pretty(&envelope)? + "\n",
+    )?;
+    println!(
+        "{name}: {version}, {} file(s), signed with {}",
+        files.len(),
+        public_key(key)
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,6 +487,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(same.matches("Без изменений.").count(), 2);
+    }
+
+    #[test]
+    fn linux_app_release_signs_the_files_present() {
+        use zapret_core::app_update::{LinuxPackage, linux_manifest_name, verify_linux};
+        let dir = tempfile::tempdir().unwrap();
+        let err = app_release_linux(dir.path(), "x86_64", "0.9.0", &test_key()).unwrap_err();
+        assert!(format!("{err:#}").contains("tar.gz"), "{err:#}");
+        for (kind, bytes) in [
+            (LinuxPackage::Archive, b"tar".as_slice()),
+            (LinuxPackage::Rpm, b"rpm"),
+        ] {
+            fs::write(dir.path().join(kind.file_name("0.9.0", "x86_64")), bytes).unwrap();
+        }
+        app_release_linux(dir.path(), "x86_64", "0.9.0", &test_key()).unwrap();
+        let envelope: SignedManifest = serde_json::from_slice(
+            &fs::read(dir.path().join(linux_manifest_name("x86_64"))).unwrap(),
+        )
+        .unwrap();
+        let manifest =
+            verify_linux(&envelope, test_key().verifying_key().as_bytes(), "x86_64").unwrap();
+        assert_eq!(manifest.version, "0.9.0");
+        assert!(manifest.rpm.is_some() && manifest.deb.is_none() && manifest.appimage.is_none());
     }
 
     #[test]

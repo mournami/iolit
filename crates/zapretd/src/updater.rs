@@ -7,7 +7,6 @@
 //! User domains stay in service data and are never touched by an update.
 use crate::{engine::Engine, operation::OperationManager, selector::Probes, service::Controller};
 use anyhow::{Context, Result, bail};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -42,20 +41,7 @@ pub const INTERVAL: Duration = Duration::from_secs(6 * 3600);
 /// Next attempt after an operation held the switch back.
 pub const RETRY: Duration = Duration::from_secs(10 * 60);
 
-/// Public half of the signing key, committed in the repository. The private
-/// half exists only as the `BUNDLE_SIGNING_KEY` CI secret and with the owner.
-/// The same key signs application updates (`crate::app_update`).
-const PUBLIC_KEY: &str = include_str!("../../../resources/bundle-public-key.txt");
-
-/// Key that downloads must be signed with. `None` only if the committed file
-/// is broken; such a build never updates.
-pub fn public_key() -> Option<[u8; 32]> {
-    decode_key(PUBLIC_KEY)
-}
-
-pub fn decode_key(text: &str) -> Option<[u8; 32]> {
-    STANDARD.decode(text.trim()).ok()?.try_into().ok()
-}
+pub use zapret_core::bundle::{decode_key, public_key};
 
 /// `bundle-sources.json` next to the service (admin-only): a JSON array of https
 /// base URLs ending in `/`, tried in order. Without it, `DEFAULT_SOURCES`.
