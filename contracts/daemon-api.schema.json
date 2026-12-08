@@ -693,6 +693,16 @@
           "description": "The router page has no valid access key.",
           "type": "string",
           "const": "WEB-TOKEN"
+        },
+        {
+          "description": "The pf rules of the bypass are missing or left over (macOS).",
+          "type": "string",
+          "const": "PF-RULES"
+        },
+        {
+          "description": "No network the engine can work on: no IPv4 router found (macOS).",
+          "type": "string",
+          "const": "NET-UPLINK"
         }
       ]
     },

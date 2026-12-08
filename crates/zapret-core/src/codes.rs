@@ -6,7 +6,7 @@ use std::fmt;
 
 impl ErrorCode {
     /// Every code, in the order of `docs/ERRORS.md`.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::SvcDown,
         Self::EngineDown,
         Self::EngineFiles,
@@ -21,6 +21,8 @@ impl ErrorCode {
         Self::StrategyNone,
         Self::TgPort,
         Self::WebToken,
+        Self::PfRules,
+        Self::NetUplink,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -39,6 +41,8 @@ impl ErrorCode {
             Self::StrategyNone => "STRATEGY-NONE",
             Self::TgPort => "TG-PORT",
             Self::WebToken => "WEB-TOKEN",
+            Self::PfRules => "PF-RULES",
+            Self::NetUplink => "NET-UPLINK",
         }
     }
 }

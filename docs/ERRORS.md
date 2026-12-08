@@ -29,6 +29,8 @@ list every value it has.
 | `STRATEGY-NONE` | After «Подобрать стратегию» | No strategy passed all checks; the previous setting is restored | Run Doctor: if it shows `DNS-BLOCKED`, fix DNS first. Otherwise send the report: the provider may need a new strategy. |
 | `TG-PORT` | Telegram proxy, «Порт 1443 занят» | Port 1443 is taken, most likely by the original TG WS Proxy | Close the other proxy; the same proxy is built into Iolit. |
 | `WEB-TOKEN` | Router page, «Нет доступа» | The browser has no valid key for the router page | On the router run `iolitctl web` and open the link it prints on this device. |
+| `PF-RULES` | Doctor on macOS, «Правила pf» | The bypass rules are missing from pf while the engine runs, or left over while the bypass is off | Turn the bypass off and on. If that does not help, restart the Mac. |
+| `NET-UPLINK` | Doctor on macOS, «Сеть» | No IPv4 router found: on a Mac the bypass works on a cable or Wi-Fi network with IPv4 | Connect to a network with a router and turn the bypass on again. |
 
 ## Problems without a code
 

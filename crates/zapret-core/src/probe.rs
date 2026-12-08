@@ -40,8 +40,32 @@ pub enum Route {
     System,
     /// Windows: from this address of the adapter; Windows then sends through it.
     Source(IpAddr),
-    /// Linux: through this network interface.
+    /// Linux and macOS: through this network interface.
     Device(String),
+}
+
+/// macOS: `IP_BOUND_IF`, what `interface()` does for the TCP checks.
+#[cfg(target_os = "macos")]
+fn bind_interface(socket: &UdpSocket, name: &str) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let name = std::ffi::CString::new(name)?;
+    let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
+    if index == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let result = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::IPPROTO_IP,
+            libc::IP_BOUND_IF,
+            (&index as *const u32).cast(),
+            std::mem::size_of::<u32>() as libc::socklen_t,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 impl Route {
@@ -49,9 +73,9 @@ impl Route {
         match self {
             Route::System => client,
             Route::Source(address) => client.local_address(*address),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Route::Device(name) => client.interface(name),
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             Route::Device(_) => client,
         }
     }
@@ -64,6 +88,10 @@ impl Route {
         #[cfg(target_os = "linux")]
         if let Route::Device(name) = self {
             socket.bind_device(Some(name.as_bytes()))?;
+        }
+        #[cfg(target_os = "macos")]
+        if let Route::Device(name) = self {
+            bind_interface(&socket, name)?;
         }
         Ok(socket)
     }

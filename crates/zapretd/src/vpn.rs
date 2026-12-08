@@ -16,7 +16,7 @@ const FRESH: Duration = Duration::from_secs(5);
 /// A tunnel that carries the internet connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vpn {
-    /// Adapter (Windows) or interface (Linux) name.
+    /// Adapter (Windows) or interface (Linux, macOS) name.
     pub tunnel: String,
     /// How checks get past it; `None`: no other way to the internet found.
     pub around: Option<Route>,
@@ -149,7 +149,76 @@ fn linux_tunnel(device: &str) -> bool {
             .is_ok_and(|u| u.contains("DEVTYPE=wireguard"))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn detect() -> Option<Vpn> {
+    let route = mac_command("/sbin/route", &["-n", "get", "1.1.1.1"]);
+    let device = mac_route_interface(&route)?;
+    if !mac_tunnel(device) {
+        return None;
+    }
+    let around = mac_physical_default().map(|(_, interface)| Route::Device(interface));
+    Some(Vpn {
+        tunnel: device.to_owned(),
+        around,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn mac_command(program: &str, args: &[&str]) -> String {
+    std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// The default IPv4 route of a real interface, past any VPN: its gateway and
+/// interface. VPN clients add their own default or narrower routes and leave
+/// this one in place.
+#[cfg(target_os = "macos")]
+pub fn mac_physical_default() -> Option<(String, String)> {
+    mac_physical_default_in(&mac_command("/usr/sbin/netstat", &["-rn", "-f", "inet"]))
+}
+
+/// `interface:` of `route -n get`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_route_interface(output: &str) -> Option<&str> {
+    output
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("interface:"))
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+}
+
+/// From `netstat -rn -f inet`: `default  192.168.1.1  UGScg  en0`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_physical_default_in(netstat: &str) -> Option<(String, String)> {
+    netstat.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let (gateway, flags, interface) = match fields.as_slice() {
+            ["default", gateway, flags, interface, ..] => (*gateway, *flags, *interface),
+            _ => return None,
+        };
+        (flags.contains('G')
+            && gateway.parse::<std::net::Ipv4Addr>().is_ok()
+            && !mac_tunnel(interface))
+        .then(|| (gateway.to_owned(), interface.to_owned()))
+    })
+}
+
+/// utun (WireGuard, IKEv2, most VPN apps), ipsec, ppp, tun and tap.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn mac_tunnel(interface: &str) -> bool {
+    ["utun", "ipsec", "ppp", "tun", "tap", "wg"]
+        .iter()
+        .any(|p| {
+            interface
+                .strip_prefix(p)
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn detect() -> Option<Vpn> {
     None
 }
@@ -226,5 +295,30 @@ mod tests {
         assert_eq!(route_device("x dev ../etc"), None);
         let default = "default via 192.168.1.1 dev wlp2s0 proto dhcp src 192.168.1.5 metric 600";
         assert_eq!(route_device(default), Some("wlp2s0"));
+    }
+
+    #[test]
+    fn mac_tunnels_are_told_from_adapters() {
+        for tunnel in ["utun3", "ipsec0", "ppp0", "tun1", "wg0"] {
+            assert!(mac_tunnel(tunnel), "{tunnel}");
+        }
+        for adapter in ["en0", "en12", "bridge100", "utunnel", "awdl0"] {
+            assert!(!mac_tunnel(adapter), "{adapter}");
+        }
+    }
+
+    #[test]
+    fn mac_default_route_past_the_vpn() {
+        let netstat = "Routing tables\n\nInternet:\nDestination        Gateway            Flags               Netif Expire\ndefault            link#22            UCSg                utun3\ndefault            192.168.1.1        UGScg                 en0\n127                127.0.0.1          UCS                   lo0\n";
+        assert_eq!(
+            mac_physical_default_in(netstat),
+            Some(("192.168.1.1".into(), "en0".into()))
+        );
+        assert_eq!(
+            mac_physical_default_in("default link#22 UCSg utun3\n"),
+            None
+        );
+        let route = "   route to: 1.1.1.1\ndestination: default\n  interface: utun3\n";
+        assert_eq!(mac_route_interface(route), Some("utun3"));
     }
 }

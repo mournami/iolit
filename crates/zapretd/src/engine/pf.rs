@@ -80,8 +80,16 @@ fn parse_uplink(route: &str, arp: &str) -> Option<Uplink> {
     })
 }
 
+/// The real network under any VPN: a VPN that takes the default route leaves
+/// the adapter's own default route in place, and the bypass works there, as
+/// on Windows and Linux. The tunnel's traffic is left alone.
 pub(crate) fn uplink() -> Result<Uplink> {
-    let route = output(ROUTE, &["-n", "get", "default"]).context("Нет подключения к сети")?;
+    let mut route = output(ROUTE, &["-n", "get", "default"]).context("Нет подключения к сети")?;
+    if field(&route, "interface:").is_some_and(crate::vpn::mac_tunnel) {
+        let (gateway, interface) =
+            crate::vpn::mac_physical_default().context("Нет подключения к сети помимо VPN")?;
+        route = format!("gateway: {gateway}\ninterface: {interface}\n");
+    }
     let gateway = field(&route, "gateway:").context("Нет шлюза по умолчанию")?;
     ensure!(
         gateway.parse::<std::net::Ipv4Addr>().is_ok(),

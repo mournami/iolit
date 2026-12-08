@@ -6,6 +6,8 @@ use zapret_core::doctor::{Driver, Facts, Process, Service};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 pub fn checks(
     root: &Path,
@@ -16,6 +18,10 @@ pub fn checks(
     #[cfg(target_os = "linux")]
     if platform == "linux" {
         return linux::checks(root, facts);
+    }
+    #[cfg(target_os = "macos")]
+    if platform == "macos" {
+        return macos::checks(root, facts);
     }
     let _ = platform;
     zapret_core::doctor::checks(&self::facts(root, data, facts))

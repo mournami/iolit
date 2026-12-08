@@ -7,6 +7,7 @@ pub mod compiler;
 pub mod composite;
 pub mod doctor;
 pub mod doctor_linux;
+pub mod doctor_macos;
 pub mod ipc;
 pub mod nfqws;
 #[cfg(feature = "network")]

@@ -145,6 +145,12 @@ pub enum ErrorCode {
     /// The router page has no valid access key.
     #[serde(rename = "WEB-TOKEN")]
     WebToken,
+    /// The pf rules of the bypass are missing or left over (macOS).
+    #[serde(rename = "PF-RULES")]
+    PfRules,
+    /// No network the engine can work on: no IPv4 router found (macOS).
+    #[serde(rename = "NET-UPLINK")]
+    NetUplink,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]

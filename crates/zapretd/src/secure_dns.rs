@@ -682,7 +682,7 @@ pub(crate) fn best_interface() -> Option<u32> {
 pub fn system_resolves(name: &str, wait: Duration) -> Option<bool> {
     #[cfg(windows)]
     return Some(imp::resolves(&[name], wait));
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::net::ToSocketAddrs;
         let name = name.to_owned();
@@ -698,7 +698,7 @@ pub fn system_resolves(name: &str, wait: Duration) -> Option<bool> {
             .ok()?;
         Some(receiver.recv_timeout(wait).unwrap_or(false))
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, unix)))]
     {
         let _ = (name, wait);
         None
