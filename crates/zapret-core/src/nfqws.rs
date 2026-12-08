@@ -266,3 +266,102 @@ pub fn nft_rules(profile: &Profile, tunnels: &[String]) -> String {
     }
     text
 }
+
+/// Own chains in the mangle table for systems without nftables (Keenetic).
+pub const IPTABLES_CHAINS: [(&str, &str); 2] =
+    [("POSTROUTING", "IOLIT_POST"), ("PREROUTING", "IOLIT_PRE")];
+
+/// The most ports one `multiport` match takes; a range counts as two.
+const MULTIPORT_SLOTS: usize = 15;
+
+fn multiport_lists(ports: &[RangeInclusive<u16>]) -> Vec<String> {
+    let mut lists = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    let mut used = 0;
+    for range in ports {
+        let (text, slots) = if range.start() == range.end() {
+            (range.start().to_string(), 1)
+        } else {
+            (format!("{}:{}", range.start(), range.end()), 2)
+        };
+        if used + slots > MULTIPORT_SLOTS {
+            lists.push(current.join(","));
+            current.clear();
+            used = 0;
+        }
+        current.push(text);
+        used += slots;
+    }
+    if !current.is_empty() {
+        lists.push(current.join(","));
+    }
+    lists
+}
+
+/// The same capture as `nft_rules`, as iptables arguments: run each with
+/// `iptables` and again with `ip6tables`. The rules live in `IPTABLES_CHAINS`;
+/// the last two insert the jumps from the built-in chains, so nothing is
+/// queued before the chains are complete.
+pub fn iptables_rules(profile: &Profile, tunnels: &[String]) -> Vec<Vec<String>> {
+    let words = |text: &str| text.split_whitespace().map(str::to_owned).collect();
+    let mut rules: Vec<Vec<String>> = IPTABLES_CHAINS
+        .iter()
+        .map(|(_, chain)| words(&format!("-t mangle -N {chain}")))
+        .collect();
+    // VPN traffic is left alone, as in the nft rules.
+    for name in tunnels.iter().filter(|name| nft_interface(name)) {
+        rules.push(words(&format!(
+            "-t mangle -A IOLIT_POST -o {name} -j RETURN"
+        )));
+        rules.push(words(&format!(
+            "-t mangle -A IOLIT_PRE -i {name} -j RETURN"
+        )));
+    }
+    for (protocol, ports) in [("tcp", &profile.tcp), ("udp", &profile.udp)] {
+        let (out, reply) = packet_limits(profile, protocol);
+        for list in multiport_lists(ports) {
+            for (chain, side, direction, limit) in [
+                ("IOLIT_POST", "dports", "original", out),
+                ("IOLIT_PRE", "sports", "reply", reply),
+            ] {
+                rules.push(words(&format!(
+                    "-t mangle -A {chain} -m mark ! --mark 0x40000000/0x40000000 -p {protocol} \
+                     -m multiport --{side} {list} -m connbytes --connbytes-dir {direction} \
+                     --connbytes-mode packets --connbytes 1:{limit} \
+                     -j NFQUEUE --queue-num 200 --queue-bypass"
+                )));
+            }
+        }
+    }
+    for (builtin, chain) in IPTABLES_CHAINS {
+        rules.push(words(&format!("-t mangle -I {builtin} -j {chain}")));
+    }
+    rules
+}
+
+/// Commands that remove the rules again. Each may fail when its part is
+/// already gone, so a caller runs all of them and ignores those errors.
+pub fn iptables_teardown() -> Vec<Vec<String>> {
+    let mut rules = Vec::new();
+    for (builtin, chain) in IPTABLES_CHAINS {
+        rules.push(vec![
+            "-t".into(),
+            "mangle".into(),
+            "-D".into(),
+            builtin.into(),
+            "-j".into(),
+            chain.into(),
+        ]);
+    }
+    for (_, chain) in IPTABLES_CHAINS {
+        for action in ["-F", "-X"] {
+            rules.push(vec![
+                "-t".into(),
+                "mangle".into(),
+                action.into(),
+                chain.into(),
+            ]);
+        }
+    }
+    rules
+}

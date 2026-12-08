@@ -235,3 +235,48 @@ fn vpn_interfaces_are_left_out_of_the_queue() {
         assert!(!line.contains("bad"), "{line}");
     }
 }
+
+#[test]
+fn iptables_rules_follow_the_nft_capture() {
+    let profile = nfqws::Profile {
+        tcp: vec![80..=80, 443..=443, 1024..=65535],
+        udp: (1..=10).map(|p| p * 1000..=p * 1000 + 5).collect(),
+        arguments: Vec::new(),
+        zapret2: true,
+    };
+    let rules: Vec<String> = nfqws::iptables_rules(&profile, &["wg0".into(), "bad name".into()])
+        .into_iter()
+        .map(|r| r.join(" "))
+        .collect();
+    assert_eq!(rules[0], "-t mangle -N IOLIT_POST");
+    assert!(rules.contains(&"-t mangle -A IOLIT_POST -o wg0 -j RETURN".to_owned()));
+    assert!(!rules.iter().any(|r| r.contains("bad")));
+    // Jumps come last, once the chains are complete.
+    assert_eq!(
+        rules[rules.len() - 2..],
+        [
+            "-t mangle -I POSTROUTING -j IOLIT_POST",
+            "-t mangle -I PREROUTING -j IOLIT_PRE"
+        ]
+    );
+    let tcp_out = rules
+        .iter()
+        .find(|r| r.contains("-p tcp") && r.contains("IOLIT_POST"))
+        .unwrap();
+    assert!(tcp_out.contains("--dports 80,443,1024:65535"));
+    assert!(tcp_out.contains("--connbytes-dir original --connbytes-mode packets --connbytes 1:20"));
+    assert!(tcp_out.ends_with("-j NFQUEUE --queue-num 200 --queue-bypass"));
+    // Ten UDP ranges take 20 multiport slots: two rules per direction.
+    let udp: Vec<_> = rules.iter().filter(|r| r.contains("-p udp")).collect();
+    assert_eq!(udp.len(), 4);
+    assert!(
+        udp.iter()
+            .all(|r| r.contains("--connbytes 1:5") || r.contains("--connbytes 1:3"))
+    );
+    let teardown: Vec<String> = nfqws::iptables_teardown()
+        .into_iter()
+        .map(|r| r.join(" "))
+        .collect();
+    assert_eq!(teardown[0], "-t mangle -D POSTROUTING -j IOLIT_POST");
+    assert_eq!(teardown.last().unwrap(), "-t mangle -X IOLIT_PRE");
+}
