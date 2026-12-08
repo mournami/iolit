@@ -3,8 +3,8 @@ name: App release
 # Run by hand after raising the version in Cargo.toml and after "Desktop build
 # and checks" passed on that commit (the first step refuses otherwise). Two places:
 # - release `vX.Y.Z`, marked latest: Windows installer, Linux archive and AppImage;
-# - rolling pre-release `app`: the signed manifest and installer that installed
-#   copies offer behind «Обновить».
+# - rolling pre-release `app`: the signed manifests, the installer and the
+#   Linux files that installed copies offer behind «Обновить».
 on:
   workflow_dispatch:
     inputs:
@@ -157,6 +157,23 @@ jobs:
           version=${installer#Zapret-Desktop-Setup-}
           version=${version%.exe}
           mkdir -p work/public
+          # Linux: the same files as the public release, under the same names,
+          # with their own signed manifest (owner's decision, 8.12.2026).
+          mkdir -p work/app-linux
+          linux_files=""
+          for type in tar.gz deb rpm AppImage; do
+            cp "work/public/Iolit-$version-linux-x86_64.$type" work/app-linux/
+            linux_files="$linux_files work/app-linux/Iolit-$version-linux-x86_64.$type"
+          done
+          $zbuild app-release-linux --dir work/app-linux --arch x86_64 --version "$version"
+          linux_manifest=work/app-linux/app-manifest-linux-x86_64.json
+          # The files first: a manifest never names a missing file.
+          gh release upload app --repo "$GITHUB_REPOSITORY" --clobber $linux_files
+          gh release upload app --repo "$GITHUB_REPOSITORY" --clobber "$linux_manifest"
+          for old in $(gh release view app --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+              | grep -E '^Iolit-.*-linux-.*' | grep -v "^Iolit-$version-linux-"); do
+            gh release delete-asset app "$old" --repo "$GITHUB_REPOSITORY" --yes
+          done
           cp "work/app/$installer" work/public/Iolit-Setup.exe
           linux_archive="Iolit-$version-linux-x86_64.tar.gz"
           linux_appimage="Iolit-$version-linux-x86_64.AppImage"
@@ -178,7 +195,9 @@ jobs:
             echo
             echo "AppImage собран в CI на Ubuntu 24.04. Поддержка более старых glibc и других дистрибутивов не подтверждена. Если недоступен FUSE, используйте \`--appimage-extract-and-run\`."
             echo
-            echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео. Linux-обновления устанавливаются из нового архива."
+            echo "Linux: с этой версии установка из архива, .deb, .rpm и AppImage обновляется сама, кнопкой «Обновить» на главном экране. С более ранней версии обновитесь один раз вручную."
+            echo
+            echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео."
             echo
             echo "SHA-256: \`$sha\`"
             echo "Контрольные суммы всех файлов: SHA256SUMS."
@@ -187,5 +206,9 @@ jobs:
             --title "Iolit $version" --notes-file work/public/notes.md \
             work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" "work/public/Iolit-$version-linux-x86_64.deb" "work/public/Iolit-$version-linux-x86_64.rpm" work/public/SHA256SUMS
           echo "Published $installer and release v$version"
-          # The same pair for clients that cannot reach github.com.
-          sh scripts/push_mirror.sh mirror-app work/app/app-manifest.json "work/app/$installer"
+          # The same files for clients that cannot reach github.com. The
+          # AppImage stays out: the branch would come close to GitHub's
+          # 100 MB file limit, and the service tries the release for it.
+          sh scripts/push_mirror.sh mirror-app work/app/app-manifest.json "work/app/$installer" \
+            "$linux_manifest" "work/app-linux/Iolit-$version-linux-x86_64.tar.gz" \
+            "work/app-linux/Iolit-$version-linux-x86_64.deb" "work/app-linux/Iolit-$version-linux-x86_64.rpm"
