@@ -280,3 +280,27 @@ fn iptables_rules_follow_the_nft_capture() {
     assert_eq!(teardown[0], "-t mangle -D POSTROUTING -j IOLIT_POST");
     assert_eq!(teardown.last().unwrap(), "-t mangle -X IOLIT_PRE");
 }
+
+#[test]
+fn pf_rules_log_the_uplink_ports_and_skip_the_local_network() {
+    let profile = nfqws::translate(
+        &strategy(&[
+            "--wf-tcp-out=80,443,2053-2096",
+            "--wf-udp-out=443",
+            "--lua-desync=fake",
+        ]),
+        "/bundle",
+        "/data",
+    )
+    .unwrap();
+    let rules = nfqws::pf_rules(&profile, "pflog9", "en0").unwrap();
+    assert!(
+        rules.starts_with("table <iolit-local> const { 10.0.0.0/8, "),
+        "{rules}"
+    );
+    assert!(rules.contains(
+        "block out log (all, to pflog9) quick on en0 proto tcp from any to ! <iolit-local> port { 80 443 2053:2096 } no state\n"
+    ), "{rules}");
+    assert!(rules.contains("proto udp from any to ! <iolit-local> port { 443 } no state"));
+    assert!(nfqws::pf_rules(&profile, "pflog9", "en0; pass all").is_none());
+}

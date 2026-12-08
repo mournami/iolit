@@ -267,6 +267,47 @@ pub fn nft_rules(profile: &Profile, tunnels: &[String]) -> String {
     text
 }
 
+/// The pf anchor the macOS capture rules live in. The stock pf.conf already
+/// evaluates `com.apple/*`, so no system file is touched.
+pub const PF_ANCHOR: &str = "com.apple/iolit";
+
+/// Destinations never captured on macOS: the local network, link-local and
+/// carrier NAT addresses, loopback.
+const PF_LOCAL: &str = "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, \
+                        100.64.0.0/10, 127.0.0.0/8, fc00::/7, fe80::/10, ::1";
+
+/// macOS capture (engines/nfqws2-macos): pf blocks the outgoing packets of the
+/// strategy's ports on `uplink` and logs them to `pflog`, where nfqws2 reads
+/// them. Only the uplink: traffic routed into a VPN tunnel is left alone.
+/// `None` for interface names pf could misread.
+pub fn pf_rules(profile: &Profile, pflog: &str, uplink: &str) -> Option<String> {
+    if !nft_interface(pflog) || !nft_interface(uplink) {
+        return None;
+    }
+    let mut text = format!("table <iolit-local> const {{ {PF_LOCAL} }}\n");
+    for (protocol, ports) in [("tcp", &profile.tcp), ("udp", &profile.udp)] {
+        if ports.is_empty() {
+            continue;
+        }
+        let ports = ports
+            .iter()
+            .map(|r| {
+                if r.start() == r.end() {
+                    r.start().to_string()
+                } else {
+                    format!("{}:{}", r.start(), r.end())
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        text.push_str(&format!(
+            "block out log (all, to {pflog}) quick on {uplink} proto {protocol} \
+             from any to ! <iolit-local> port {{ {ports} }} no state\n"
+        ));
+    }
+    Some(text)
+}
+
 /// Own chains in the mangle table for systems without nftables (Keenetic).
 pub const IPTABLES_CHAINS: [(&str, &str); 2] =
     [("POSTROUTING", "IOLIT_POST"), ("PREROUTING", "IOLIT_PRE")];
