@@ -2,10 +2,10 @@
 
 # Iolit
 
-**Gets YouTube, Discord and Telegram working again on Windows and Linux (experimental for now).**
+**Gets YouTube, Discord and Telegram working again on Windows and Linux (macOS is in development).**
 
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20(experimental)-informational)
+![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20%C2%B7%20macOS%20(experimental)-informational)
 ![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
 
 English · [Русский](README.ru.md)
@@ -51,7 +51,7 @@ of the page). It helps people find the project, and free code signing, which
 would remove the Windows warning, is only given to projects that are visibly in
 use.
 
-## Install on Linux x86_64 (experimental)
+## Install on Linux x86_64
 
 Iolit on Linux has been tried on Arch/EndeavourOS and on Ubuntu 24.04 in CI;
 other distributions are not verified. It needs nftables with NFQUEUE, and the
@@ -81,8 +81,9 @@ tar -xzf Iolit-*-linux-x86_64.tar.gz
 sudo sh iolit/install.sh
 ```
 
-Log in again, then run `iolit-gui` as your regular user. To update, install a
-new archive the same way.
+Log in again, then run `iolit-gui` as your regular user. Since 0.5.6 every kind
+of install updates when you press «Обновить»; on an older version, install the
+new one by hand once.
 
 **AppImage** `Iolit-<version>-linux-x86_64.AppImage` is the window alone, with
 its own libraries; it does not install the service or nfqws2. Install the
@@ -91,8 +92,7 @@ the AppImage executable (`chmod +x`) and run it as your regular user. If FUSE is
 unavailable, add `--appimage-extract-and-run`. It is built on Ubuntu 24.04 and
 may not start on systems with an older glibc.
 
-**Nix.** On NixOS add the flake and enable the module (experimental, built
-from source):
+**Nix.** On NixOS add the flake and enable the module (built from source):
 
 ```nix
 inputs.iolit.url = "github:mournami/iolit";
@@ -118,6 +118,23 @@ bash, zsh and fish.
 Results depend on the network, and a passing check of the YouTube home page
 does not mean video will play. More about Linux in the
 [development notes](docs/development.md).
+
+## Install on macOS (development and experimental)
+
+The Mac version is in development and experimental: it has had little testing,
+and none of it on a Russian provider yet. It needs an Apple Silicon Mac with
+macOS 13 or newer.
+
+1. Download `Iolit-<version>-macos-arm64.zip` from the
+   [latest release](https://github.com/mournami/iolit/releases/latest), unzip it
+   and move **Iolit** to Applications.
+2. Open it. Apple has not notarized the app, so macOS refuses the first time:
+   open System Settings → Privacy & Security and press "Open Anyway".
+3. Press «Установить службу» (install the service) and enter the administrator
+   password.
+
+Later versions install when you press «Обновить». To remove the service, run
+`sudo /Library/Iolit/install.sh --uninstall`, then delete the app.
 
 ## Routers (OpenWrt, in development)
 

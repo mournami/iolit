@@ -2,10 +2,10 @@
 
 # Iolit
 
-**Чтобы YouTube, Discord и Telegram снова работали на Windows и Linux (пока экспериментально).**
+**Чтобы YouTube, Discord и Telegram снова работали на Windows и Linux (macOS в разработке).**
 
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20(experimental)-informational)
+![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20%C2%B7%20macOS%20(experimental)-informational)
 ![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
 
 [English](README.md) · Русский
@@ -49,7 +49,7 @@ Flowseal и наш перенос его же [tg-ws-proxy](https://github.com/F
 страницы). Так проект проще найти, а бесплатную подпись кода, которая уберёт
 предупреждение Windows, дают только проектам, которыми заметно пользуются.
 
-## Как поставить на Linux x86_64 (экспериментально)
+## Как поставить на Linux x86_64
 
 Iolit проверен на Arch/EndeavourOS и в CI на Ubuntu 24.04, на других
 дистрибутивах его не запускали. Нужны nftables с NFQUEUE, а для окна ещё GTK3,
@@ -79,8 +79,9 @@ tar -xzf Iolit-*-linux-x86_64.tar.gz
 sudo sh iolit/install.sh
 ```
 
-Перелогинься и запусти `iolit-gui` от обычного пользователя. Новая версия
-ставится так же, из нового архива.
+Перелогинься и запусти `iolit-gui` от обычного пользователя. С версии 0.5.6
+любая установка обновляется кнопкой «Обновить». Если версия старее, один раз
+поставь новую вручную.
 
 **AppImage** `Iolit-<версия>-linux-x86_64.AppImage` — это только окно со своими
 библиотеками, службу и nfqws2 он не ставит. Сначала установи службу той же
@@ -89,8 +90,7 @@ sudo sh iolit/install.sh
 `--appimage-extract-and-run`. AppImage собран на Ubuntu 24.04 и на системах со
 старой glibc может не запуститься.
 
-**Nix.** На NixOS подключи flake и включи модуль (экспериментально, собирается
-из исходников):
+**Nix.** На NixOS подключи flake и включи модуль (собирается из исходников):
 
 ```nix
 inputs.iolit.url = "github:mournami/iolit";
@@ -115,6 +115,23 @@ iolit.nixosModules.default
 Результат обхода зависит от сети, а проверка главной страницы YouTube не значит,
 что видео будет играть. Подробнее про Linux — в
 [документации разработки](docs/development.md).
+
+## Как поставить на macOS (в разработке, экспериментально)
+
+Версия для Mac в разработке и экспериментальная: проверяли её мало, а у
+российских провайдеров не проверяли совсем. Нужен Mac на Apple Silicon с
+macOS 13 или новее.
+
+1. Скачай `Iolit-<версия>-macos-arm64.zip` из
+   [последнего релиза](https://github.com/mournami/iolit/releases/latest),
+   распакуй и перетащи **Iolit** в «Программы».
+2. Открой. Приложение не заверено Apple, поэтому в первый раз macOS его не
+   пустит: зайди в «Системные настройки» → «Конфиденциальность и безопасность»
+   и нажми «Всё равно открыть».
+3. Нажми «Установить службу» и введи пароль администратора.
+
+Следующие версии ставятся кнопкой «Обновить». Чтобы удалить службу, выполни
+`sudo /Library/Iolit/install.sh --uninstall`, потом удали приложение.
 
 ## Роутеры (OpenWrt, в разработке)
 
