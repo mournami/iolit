@@ -165,6 +165,10 @@
     padding: 0 12px 0 20px;
     user-select: none;
   }
+  /* Room for the macOS window buttons drawn over the bar. */
+  :global(:root[data-platform='macos']) .topbar {
+    padding-left: 100px;
+  }
   .brand {
     display: flex;
     align-items: center;

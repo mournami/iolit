@@ -1,1 +1,1 @@
-{"bundle":{"resources":{"../work/macos-service/":"service/","../licenses/":"licenses/"}}}
+{"app":{"windows":[{"label":"main","title":"Iolit","width":1200,"height":720,"minWidth":720,"minHeight":560,"backgroundColor":"#000000","titleBarStyle":"Overlay","hiddenTitle":true,"trafficLightPosition":{"x":20,"y":28}}]},"bundle":{"resources":{"../work/macos-service/":"service/","../licenses/":"licenses/"}}}
