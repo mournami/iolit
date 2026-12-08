@@ -6,6 +6,8 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     imports = [ self.nixosModules.default ];
     services.iolit.enable = true;
+    # The service has nft on its own path; the test's shell needs it too.
+    environment.systemPackages = [ pkgs.nftables ];
   };
   testScript = ''
     machine.wait_for_unit("iolit.service")
