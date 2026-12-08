@@ -89,6 +89,11 @@ sudo sh iolit/install.sh
 `--appimage-extract-and-run`. AppImage собран на Ubuntu 24.04 и на системах со
 старой glibc может не запуститься.
 
+**Терминал.** Служба управляется и без окна: `iolitctl status`, `iolitctl on`,
+`iolitctl select`. Все команды покажет `iolitctl help`, подробно об одной —
+`iolitctl help select`, что значит код ошибки — `iolitctl explain КОД`. Пакеты DEB
+и RPM добавляют `man iolitctl` и дополнение команд по Tab в bash, zsh и fish.
+
 Результат обхода зависит от сети, а проверка главной страницы YouTube не значит,
 что видео будет играть. Подробнее про Linux — в
 [документации разработки](docs/development.md).

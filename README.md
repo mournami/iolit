@@ -91,6 +91,12 @@ the AppImage executable (`chmod +x`) and run it as your regular user. If FUSE is
 unavailable, add `--appimage-extract-and-run`. It is built on Ubuntu 24.04 and
 may not start on systems with an older glibc.
 
+**Terminal.** `iolitctl` runs the service without the window: `iolitctl status`,
+`iolitctl on`, `iolitctl select`. `iolitctl help` lists the commands,
+`iolitctl help select` explains one, and `iolitctl explain CODE` explains an
+error code. The DEB and RPM packages add `man iolitctl` and Tab completion for
+bash, zsh and fish.
+
 Results depend on the network, and a passing check of the YouTube home page
 does not mean video will play. More about Linux in the
 [development notes](docs/development.md).
