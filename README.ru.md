@@ -14,7 +14,9 @@
 
 </div>
 
-<!-- Сюда — скриншот главного окна на Windows: docs/assets/main-window.png -->
+<p align="center">
+  <img src="docs/assets/main-window.png" width="820" alt="Главное окно Iolit: обход включён, все четыре проверки пройдены">
+</p>
 
 Iolit возвращает YouTube, Discord и Telegram там, где провайдер их замедляет или
 блокирует. Ставишь программу, нажимаешь кнопку, и она сама подбирает рабочую
@@ -93,6 +95,10 @@ sudo sh iolit/install.sh
 `iolitctl select`. Все команды покажет `iolitctl help`, подробно об одной —
 `iolitctl help select`, что значит код ошибки — `iolitctl explain КОД`. Пакеты DEB
 и RPM добавляют `man iolitctl` и дополнение команд по Tab в bash, zsh и fish.
+
+<p align="center">
+  <img src="docs/assets/iolitctl.gif" width="820" alt="iolitctl подбирает рабочую стратегию в терминале">
+</p>
 
 Результат обхода зависит от сети, а проверка главной страницы YouTube не значит,
 что видео будет играть. Подробнее про Linux — в

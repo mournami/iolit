@@ -14,7 +14,9 @@ English · [Русский](README.ru.md)
 
 </div>
 
-<!-- Screenshot of the main window on Windows goes here: docs/assets/main-window.png -->
+<p align="center">
+  <img src="docs/assets/main-window.png" width="820" alt="Iolit main window: bypass on, all four checks passed">
+</p>
 
 Iolit brings back YouTube, Discord and Telegram where your provider throttles or
 blocks them. Install it, press a button, and it finds a working strategy, keeps
@@ -96,6 +98,10 @@ may not start on systems with an older glibc.
 `iolitctl help select` explains one, and `iolitctl explain CODE` explains an
 error code. The DEB and RPM packages add `man iolitctl` and Tab completion for
 bash, zsh and fish.
+
+<p align="center">
+  <img src="docs/assets/iolitctl.gif" width="820" alt="iolitctl finding a working strategy in a terminal">
+</p>
 
 Results depend on the network, and a passing check of the YouTube home page
 does not mean video will play. More about Linux in the
