@@ -229,6 +229,7 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
             Ok(fetch) => {
                 let updater = Arc::new(crate::app_update::AppUpdater::new(
                     operations.clone(),
+                    crate::app_update::Channel::Windows,
                     install.join(crate::app_update::DIR),
                     fetch,
                     key,

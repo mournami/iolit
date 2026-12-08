@@ -33,6 +33,10 @@ pub struct OperationManager {
     pub app: Mutex<AppUpdate>,
     /// Asks the application updater to run the downloaded installer.
     pub install_app: tokio::sync::Notify,
+    /// Asks the application updater to check now (`CheckAppUpdate`).
+    pub check_app: tokio::sync::Notify,
+    /// The last `CheckAppUpdate` came from an AppImage window.
+    pub appimage_window: AtomicBool,
 }
 
 impl OperationManager {
@@ -45,6 +49,8 @@ impl OperationManager {
             health: Mutex::new(Health::default()),
             app: Mutex::new(AppUpdate::default()),
             install_app: tokio::sync::Notify::new(),
+            check_app: tokio::sync::Notify::new(),
+            appimage_window: AtomicBool::new(false),
         }
     }
 

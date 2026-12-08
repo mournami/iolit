@@ -31,6 +31,9 @@ pub const MAC_GROUP: &str = "admin";
 pub const LINUX_SOCKET: &str = "/run/iolit/iolit.sock";
 /// Linux data folder: settings, strategy, user domains, engine log.
 pub const LINUX_DATA: &str = "/var/lib/iolit";
+/// The AppImage the Linux service downloaded for an AppImage window, with
+/// its signed manifest: written by root only, readable by everyone.
+pub const LINUX_APPIMAGE_DIR: &str = "/var/cache/iolit";
 /// Group whose members may control the Linux service without sudo.
 pub const LINUX_GROUP: &str = "iolit";
 /// This platform's service socket, data folder and control group.

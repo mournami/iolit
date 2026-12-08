@@ -57,7 +57,7 @@ jobs:
         run: |
           cargo run -p zapret-core --bin gen-contracts --locked
           if ($LASTEXITCODE -ne 0) { throw 'Contract generation failed' }
-          git diff --exit-code -- contracts/daemon-api.schema.json contracts/bundle-manifest.schema.json contracts/targets.schema.json contracts/app-manifest.schema.json ui/src/generated/api.ts
+          git diff --exit-code -- contracts/daemon-api.schema.json contracts/bundle-manifest.schema.json contracts/targets.schema.json contracts/app-manifest.schema.json contracts/app-manifest-linux.schema.json ui/src/generated/api.ts
           if ($LASTEXITCODE -ne 0) { throw 'Generated contracts are stale' }
       - run: npm run desktop:build -- --no-bundle
       - name: Build the Rust installer
@@ -171,6 +171,8 @@ jobs:
           npm ci
       - name: Build the Linux archive
         run: sh scripts/build_linux.sh --gui
+      # The window's Linux-only code (graphics workarounds, self-update).
+      - run: cargo clippy -p zapret-desktop --all-targets --locked -- -D warnings
       - name: Bundle and inspect the Linux AppImage
         run: |
           set -eu
@@ -250,6 +252,11 @@ jobs:
             outputs/Iolit-*-linux-x86_64.rpm
             outputs/Iolit-*-linux-x86_64.rpm.sha256
           if-no-files-found: error
+      # Last: it rebuilds the service with a throwaway key and other versions.
+      - name: Build signed test updates
+        run: sh scripts/build_linux_test_updates.sh work/test-updates
+      - name: The service updates itself (archive, rollback, .deb)
+        run: sudo sh scripts/check_linux_self_update.sh work/test-updates
   openwrt:
     # Router archives: static aarch64/armv7 service and CLI, upstream nfqws2.
     name: OpenWrt router archives
@@ -387,7 +394,7 @@ jobs:
       - run: npm run build
       - run: cargo test --workspace --locked
       - run: cargo run -p zapret-core --bin gen-contracts --locked
-      - run: git diff --exit-code -- contracts/daemon-api.schema.json contracts/bundle-manifest.schema.json contracts/targets.schema.json contracts/app-manifest.schema.json ui/src/generated/api.ts
+      - run: git diff --exit-code -- contracts/daemon-api.schema.json contracts/bundle-manifest.schema.json contracts/targets.schema.json contracts/app-manifest.schema.json contracts/app-manifest-linux.schema.json ui/src/generated/api.ts
       - working-directory: engines/macos
         run: go test ./... && go test -race ./internal/...
       - run: python3 scripts/prepare_engines.py --platform macos

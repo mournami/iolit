@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LinuxAppManifest",
+  "description": "Linux release for one architecture (owner's decision, 8.12.2026), in the\nsame `app` release as `app-manifest-linux-<arch>.json`. One manifest names\nevery Linux file of the version: the service takes the one its\ninstallation was made from, the AppImage window takes the AppImage.",
+  "type": "object",
+  "properties": {
+    "appimage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileHash"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "archive": {
+      "description": "`Iolit-<version>-linux-<arch>.tar.gz`, installed by its `install.sh`.",
+      "$ref": "#/$defs/FileHash"
+    },
+    "deb": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileHash"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "product": {
+      "description": "Always [`linux_product`] of the architecture.",
+      "type": "string"
+    },
+    "rpm": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileHash"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "product",
+    "version",
+    "archive"
+  ],
+  "$defs": {
+    "FileHash": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Relative path with `/` separators.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lowercase hex SHA-256.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ]
+    }
+  }
+}

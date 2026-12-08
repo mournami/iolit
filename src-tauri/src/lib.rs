@@ -1,5 +1,7 @@
 //! Unprivileged desktop shell: one daemon request per action, plus native dialogs.
 mod report;
+#[cfg(target_os = "linux")]
+mod self_update;
 
 use std::path::PathBuf;
 use tauri::Manager;
@@ -13,7 +15,8 @@ fn msg(e: impl std::fmt::Display) -> String {
 #[tauri::command]
 async fn snapshot() -> ApiResult<Snapshot> {
     // Presentation of an unavailable service keeps the installation UI usable.
-    Ok(request_command(DaemonCommand::Snapshot)
+    #[allow(unused_mut)]
+    let mut snapshot = request_command(DaemonCommand::Snapshot)
         .await
         .unwrap_or_else(|e| Snapshot {
             version: VERSION.into(),
@@ -26,7 +29,10 @@ async fn snapshot() -> ApiResult<Snapshot> {
             telegram: Default::default(),
             youtube_ws: None,
             auto_switch: None,
-        }))
+        });
+    #[cfg(target_os = "linux")]
+    self_update::offer(&mut snapshot);
+    Ok(snapshot)
 }
 #[tauri::command]
 async fn enable() -> ApiResult<()> {
@@ -71,8 +77,28 @@ async fn repair_strategy() -> ApiResult<()> {
         .map_err(msg)
 }
 #[tauri::command]
-async fn update_app() -> ApiResult<()> {
-    request_command(DaemonCommand::UpdateApp).await.map_err(msg)
+async fn update_app(app: tauri::AppHandle) -> ApiResult<()> {
+    #[cfg(target_os = "linux")]
+    {
+        self_update::update(app).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        request_command(DaemonCommand::UpdateApp).await.map_err(msg)
+    }
+}
+
+/// Asks the service to look for an application update now; it does so at
+/// most once a minute. Sent when the window opens and gets focus.
+fn check_app_update() {
+    #[cfg(target_os = "linux")]
+    self_update::check_now();
+    #[cfg(not(target_os = "linux"))]
+    tauri::async_runtime::spawn(async {
+        // Older services do not know the command.
+        let _ = request_command::<()>(DaemonCommand::CheckAppUpdate { appimage: false }).await;
+    });
 }
 #[tauri::command]
 async fn cancel_operation() -> ApiResult<()> {
@@ -212,6 +238,8 @@ async fn install_service(app: tauri::AppHandle) -> ApiResult<()> {
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    self_update::init();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
@@ -220,6 +248,11 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|_, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                check_app_update();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             snapshot,
             enable,
@@ -268,6 +301,7 @@ pub fn run() {
                     _ => {}
                 })
                 .build(app)?;
+            check_app_update();
             Ok(())
         })
         .run(tauri::generate_context!())

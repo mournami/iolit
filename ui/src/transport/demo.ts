@@ -41,7 +41,7 @@ const state: Snapshot = {
   operation: { busy: false, stage: '', current: 0, total: 0, results: start === 'on' ? probes : [], error: null, winner: null, notice: null },
   bundle: { version: '2026.11.18', flowseal: '1.9.4', updates_enabled: true, last_check: now() - 1800, last_update: now() - 2 * 3600, error: null },
   health: { checked_at: now() - 240, broken: [] },
-  app: { available: null, installing: false, last_check: now() - 3600, error: null },
+  app: { available: null, installing: false, appimage: null, last_check: now() - 3600, error: null },
   telegram: {
     enabled: false, running: false, link: null, active: 0, websocket: 0, direct: 0, failed: 0,
     failed_handshake: 0, failed_secret: 0, failed_route: 0, error: null,

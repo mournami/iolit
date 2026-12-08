@@ -36,6 +36,14 @@ pub enum DaemonCommand {
     /// Runs the downloaded and verified installer of a newer application
     /// version (`Snapshot::app`). The service and the window restart.
     UpdateApp,
+    /// Looks for a newer application version now, at most once a minute;
+    /// the window sends it when it opens and when it gets focus. `appimage`:
+    /// the window runs from an AppImage, so the service also keeps the newest
+    /// AppImage ready for it (`AppUpdate::appimage`). Linux only.
+    CheckAppUpdate {
+        #[serde(default)]
+        appimage: bool,
+    },
     CancelOperation,
     Doctor,
     AddDomain {
@@ -389,6 +397,10 @@ pub struct AppUpdate {
     pub available: Option<String>,
     /// The installer is running; the service is about to restart.
     pub installing: bool,
+    /// Linux: version of the AppImage the service downloaded and verified
+    /// for an AppImage window. The window swaps its own file for it.
+    #[serde(default)]
+    pub appimage: Option<String>,
     /// Unix seconds.
     #[ts(type = "number | null")]
     pub last_check: Option<u64>,

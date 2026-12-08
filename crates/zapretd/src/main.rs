@@ -8,7 +8,8 @@ fn main() -> anyhow::Result<()> {
         [] => zapretd::platform::unix::entry(false),
         [arg] if arg == "--web" => zapretd::platform::unix::entry(true),
         [arg] if arg == "--cleanup" => zapretd::platform::unix::cleanup(),
-        _ => anyhow::bail!("usage: zapretd [--web | --cleanup]"),
+        [arg] if arg == "--apply-update" => zapretd::platform::unix::apply_update(),
+        _ => anyhow::bail!("usage: zapretd [--web | --cleanup | --apply-update]"),
     }
 }
 #[cfg(target_os = "macos")]
