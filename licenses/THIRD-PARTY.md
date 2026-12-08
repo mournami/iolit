@@ -22,6 +22,9 @@ https://github.com/bol-van/zapret (MIT) for 1.x.
 Flowseal 2.0 runs zapret2 (`winws2.exe`) with Lua scripts instead of zapret
 (`winws.exe`). The Linux archive ships `nfqws2` from the same zapret2 release
 (v1.0.7, release archive and binary SHA256 in the lockfile), unmodified.
+The Linux runtime also ships `lua/zapret-auto.lua` from that release,
+unmodified (`resources/zapret2/`, SHA256 in the lockfile), for automatic
+switching.
 
 - zapret2 by bol-van, https://github.com/bol-van/zapret2, MIT, copyright
   2016-2026 bol-van: `zapret2-MIT.txt` (from `docs/LICENSE.txt` at v1.0.7,

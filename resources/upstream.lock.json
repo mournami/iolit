@@ -15,7 +15,8 @@
     "commit": "038c97e5819df10f8e8c22a2f1fffe57f2f7379b",
     "linux_url": "https://github.com/bol-van/zapret2/releases/download/v1.0.7/zapret2-v1.0.7.tar.gz",
     "linux_sha256": "547a5dce3f4820721a425680ea3f7f3971b7e9c772b8c795dd2d623148da0928",
-    "nfqws2_sha256": "4bb2634f0266bcc3cbe5988f4fc8c5e824649dd11edc418e71a415096c2505b0"
+    "nfqws2_sha256": "4bb2634f0266bcc3cbe5988f4fc8c5e824649dd11edc418e71a415096c2505b0",
+    "auto_lua_sha256": "23a9b99a776d868d92f4cc0ee5110f5c1f12fe746620d9c0337022dbc2f52df0"
   },
   "macos": {
     "repository": "https://github.com/naladwepo/zapret-for-mac",

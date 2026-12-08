@@ -4,8 +4,9 @@ use crate::{
     write_youtube_ws,
 };
 use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
-use zapret_core::{bundle::extract_tar_gz, compiler, nfqws, targets};
+use zapret_core::{bundle::extract_tar_gz, compiler, nfqws, rotation, targets};
 
 pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     let archive = flowseal_archive(root, None)?;
@@ -41,6 +42,9 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
                 fs::copy(&path, runtime.join("bin").join(path.file_name().unwrap()))?;
             }
         }
+        // zapret2's automation library for automatic switching, from the
+        // pinned zapret2 release: Flowseal does not ship it.
+        add_auto_lua(root, &runtime)?;
     }
     for strategy in &mut catalog {
         let profile = match nfqws::translate(strategy, runtime_str, data) {
@@ -73,6 +77,25 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
         }
         write_youtube_ws(&runtime, youtube)?;
     }
+    // Automatic switching: every strategy with the others' techniques as
+    // fallbacks must start too.
+    if runtime.join("lua").join(rotation::LUA).is_file() {
+        for strategy in catalog.iter().filter(|s| s.supported) {
+            if let Some(rotated) = rotation::from_catalog(strategy, &catalog) {
+                let profile = nfqws::translate(&rotated, runtime_str, data)
+                    .with_context(|| format!("Automatic switching for {}", strategy.id))?;
+                add_payloads(&profile, &source, &runtime)?;
+                if let Some(engine) = engine {
+                    dry_run(
+                        engine,
+                        &profile,
+                        &runtime,
+                        &format!("{} with switching", strategy.id),
+                    )?;
+                }
+            }
+        }
+    }
     let count = catalog.iter().filter(|s| s.supported).count();
     ensure!(count > 0, "No supported Linux strategies");
     fs::write(
@@ -87,6 +110,22 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
         "Translated {count}/{} pinned strategies for Linux",
         catalog.len()
     );
+    Ok(())
+}
+
+fn add_auto_lua(root: &Path, runtime: &Path) -> Result<()> {
+    let lock: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("resources/upstream.lock.json"))?)?;
+    let digest = lock["zapret2"]["auto_lua_sha256"]
+        .as_str()
+        .context("lock: zapret2.auto_lua_sha256")?;
+    let bytes = fs::read(root.join("resources/zapret2").join(rotation::LUA))?;
+    ensure!(
+        hex::encode(Sha256::digest(&bytes)) == digest,
+        "{} differs from the pinned zapret2 release",
+        rotation::LUA
+    );
+    fs::write(runtime.join("lua").join(rotation::LUA), bytes)?;
     Ok(())
 }
 
