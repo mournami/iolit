@@ -6,22 +6,14 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 pub const MAX_MESSAGE: usize = 1024 * 1024;
 
-/// The Rust daemon API runs on Windows and Linux. Never route new commands
+/// The Rust daemon API runs on Windows, Linux and macOS. Never route commands
 /// into the frozen Go daemon or pretend that another platform ran an operation.
 pub async fn request_command<T: serde::de::DeserializeOwned>(
     command: crate::DaemonCommand,
 ) -> Result<T> {
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        let request = serde_json::to_value(command)?;
-        let data = request_raw(request).await?;
-        serde_json::from_value(data).context("Неверный тип ответа службы")
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _ = command;
-        bail!("Платформа не поддерживается API zapretd. macOS заморожен до фазы 5.")
-    }
+    let request = serde_json::to_value(command)?;
+    let data = request_raw(request).await?;
+    serde_json::from_value(data).context("Неверный тип ответа службы")
 }
 
 pub async fn request(command: &str, args: Value) -> Result<Value> {
