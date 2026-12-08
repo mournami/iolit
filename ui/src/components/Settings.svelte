@@ -81,6 +81,7 @@
 
   // Absent when the strategy bundle has no YouTube video modes.
   const youtube = $derived(app.data?.youtube_ws);
+  const autoSwitch = $derived(app.data?.auto_switch);
   let youtubeMode = $state('');
   $effect(() => {
     youtubeMode = youtube?.mode ?? '';
@@ -157,6 +158,24 @@
             </select>
             <Icon name="chevron" size={15} />
           </span>
+        </div>
+      {/if}
+      {#if autoSwitch !== undefined}
+        <div class="row">
+          <div>
+            <h2 class="row-k">Автопереключение приёмов <span class="beta-tag">эксперимент</span></h2>
+            <p class="row-d">
+              Если сайт не открылся три раза за минуту, программа пробует для него приём из другой стратегии.
+              Остальные сайты остаются на выбранной. На плохой связи может переключать зря.
+            </p>
+          </div>
+          <button
+            class="btn sm"
+            disabled={!app.installed || app.busy}
+            onclick={() => app.setAutoSwitch(!autoSwitch)}
+          >
+            {app.pending === 'auto' ? 'Подождите…' : autoSwitch ? 'Выключить' : 'Включить'}
+          </button>
         </div>
       {/if}
       <div class="row">
@@ -599,6 +618,13 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .beta-tag {
+    margin-left: 6px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-2);
+    white-space: nowrap;
   }
   .fresh-tag {
     flex: none;

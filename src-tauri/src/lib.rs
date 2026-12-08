@@ -49,6 +49,12 @@ async fn set_youtube_ws(mode: String) -> ApiResult<()> {
         .map_err(msg)
 }
 #[tauri::command]
+async fn set_auto_switch(enabled: bool) -> ApiResult<()> {
+    request_command(DaemonCommand::SetAutoSwitch { enabled })
+        .await
+        .map_err(msg)
+}
+#[tauri::command]
 async fn diagnose() -> ApiResult<()> {
     request_command(DaemonCommand::Diagnose).await.map_err(msg)
 }
@@ -207,6 +213,7 @@ pub fn run() {
             disable,
             set_strategy,
             set_youtube_ws,
+            set_auto_switch,
             diagnose,
             select_strategy,
             repair_strategy,

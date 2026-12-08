@@ -5,7 +5,7 @@ import type { BundleStatus, DoctorCheck, DoctorResult, Snapshot } from './types'
 export type Page = 'overview' | 'settings';
 
 /** Command currently waiting for the service, used to word the busy state. */
-type Pending = 'enable' | 'disable' | 'strategy' | 'youtube' | 'install' | 'diagnose' | 'select' | 'cancel' | 'doctor' | 'dns' | 'update' | 'telegram' | null;
+type Pending = 'enable' | 'disable' | 'strategy' | 'youtube' | 'auto' | 'install' | 'diagnose' | 'select' | 'cancel' | 'doctor' | 'dns' | 'update' | 'telegram' | null;
 
 class AppState {
   page = $state<Page>('overview');
@@ -91,6 +91,13 @@ class AppState {
   setYoutubeWs = async (mode: string) => {
     if (await this.#run('set_youtube_ws', { mode }, 'youtube'))
       this.notice = 'Режим видео YouTube изменён. Перезапустите браузер и проверьте, играет ли видео.';
+  };
+  /** Experimental: techniques of other strategies for sites that fail. */
+  setAutoSwitch = async (enabled: boolean) => {
+    if (await this.#run('set_auto_switch', { enabled }, 'auto'))
+      this.notice = enabled
+        ? 'Автопереключение включено. Если сайт не открылся, обновите страницу ещё пару раз: после трёх неудач программа попробует для него другой приём.'
+        : 'Автопереключение выключено. Все сайты снова работают на выбранной стратегии.';
   };
   installService = () => this.#run('install_service', undefined, 'install');
   diagnose = () => this.#run('diagnose', undefined, 'diagnose');
