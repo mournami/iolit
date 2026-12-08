@@ -1,186 +1,379 @@
 //! Unprivileged command-line client for the same daemon API used by the window.
+mod art;
+mod explain;
+mod help;
+mod live;
+mod term;
+mod view;
+
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::{io::Write, path::PathBuf, time::Duration};
-use zapret_core::{DaemonCommand, DoctorResult, Operation, Snapshot, ipc};
+use std::{io::Write, path::PathBuf, process::ExitCode};
+use term::{Role, Theme};
+use view::Screen;
+use zapret_core::{DaemonCommand, DoctorResult, ErrorCode, Operation, Snapshot, ipc};
 
-const USAGE: &str = "iolitctl [--json] <команда>
-  status                 Состояние службы и текущей операции
-  on | off               Включить или выключить обход
-  select                 Подобрать стратегию и дождаться результата
-  check                  Проверить соединения и дождаться результата
-  doctor                 Найти проблемы с окружением
-  strategy <id>          Выбрать стратегию
-  domains list           Показать пользовательские домены
-  domains add <домен>     Добавить домен
-  domains remove <домен>  Удалить домен
-  report <файл>          Сохранить диагностический отчёт
-  web                    Ссылка на веб-интерфейс роутера (нужен root)
-  --help | --version";
+/// The user stopped the command with Ctrl+C; exit code 130, as a shell does.
+#[derive(Debug)]
+struct Interrupted;
 
-struct Options {
-    command: DaemonCommand,
-    report: Option<PathBuf>,
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Прервано")
+    }
+}
+
+impl std::error::Error for Interrupted {}
+
+/// Prints a line, ignoring a closed pipe (`iolitctl status | head`).
+fn say(line: impl std::fmt::Display) {
+    let _ = writeln!(std::io::stdout().lock(), "{line}");
+}
+
+/// What a parsed command line asks for.
+#[derive(Debug, PartialEq)]
+enum Request {
+    Help(Option<String>),
+    Version,
+    Explain(Option<String>),
+    Web,
+    Service(Action),
+}
+
+/// A request served by the daemon and the screen that shows its answer.
+#[derive(Debug, PartialEq)]
+enum Action {
+    Status,
+    On,
+    Off,
+    Select,
+    Repair,
+    Check,
+    Watch,
+    Cancel,
+    Doctor,
+    Strategies,
+    Strategy(String),
+    Domains,
+    AddDomain(String),
+    RemoveDomain(String),
+    Youtube(Option<String>),
+    Telegram(Option<bool>),
+    Dns(bool),
+    Update,
+    Logs,
+    Report(PathBuf),
+}
+
+impl Action {
+    fn command(&self) -> DaemonCommand {
+        match self {
+            Self::Status | Self::Watch | Self::Strategies | Self::Update => DaemonCommand::Snapshot,
+            Self::Youtube(None) | Self::Telegram(None) => DaemonCommand::Snapshot,
+            Self::On => DaemonCommand::Enable,
+            Self::Off => DaemonCommand::Disable,
+            Self::Select => DaemonCommand::SelectStrategy,
+            Self::Repair => DaemonCommand::RepairStrategy,
+            Self::Check => DaemonCommand::Diagnose,
+            Self::Cancel => DaemonCommand::CancelOperation,
+            Self::Doctor => DaemonCommand::Doctor,
+            Self::Strategy(id) => DaemonCommand::SetStrategy {
+                strategy_id: id.clone(),
+            },
+            Self::Domains => DaemonCommand::Domains,
+            Self::AddDomain(domain) => DaemonCommand::AddDomain {
+                domain: domain.clone(),
+            },
+            Self::RemoveDomain(domain) => DaemonCommand::RemoveDomain {
+                domain: domain.clone(),
+            },
+            Self::Youtube(Some(mode)) => DaemonCommand::SetYoutubeWs { mode: mode.clone() },
+            Self::Telegram(Some(enabled)) => DaemonCommand::SetTelegramProxy { enabled: *enabled },
+            Self::Dns(enabled) => DaemonCommand::SetSecureDns { enabled: *enabled },
+            Self::Logs => DaemonCommand::Logs,
+            Self::Report(_) => DaemonCommand::Report,
+        }
+    }
+
+    /// Long operations the command waits for, with their title on screen.
+    fn waits(&self) -> Option<&'static str> {
+        match self {
+            Self::Select => Some("Подбираем стратегию"),
+            Self::Repair => Some("Чиним то, что сломалось"),
+            Self::Check => Some("Проверяем соединения"),
+            _ => None,
+        }
+    }
+}
+
+struct Flags {
     json: bool,
 }
 
-fn parse(args: &[String]) -> Result<Options> {
-    let json = args.iter().any(|s| s == "--json");
-    let args: Vec<_> = args
-        .iter()
-        .filter(|s| *s != "--json")
-        .map(String::as_str)
-        .collect();
-    let mut report = None;
-    let command = match args.as_slice() {
-        ["status"] => DaemonCommand::Snapshot,
-        ["on"] => DaemonCommand::Enable,
-        ["off"] => DaemonCommand::Disable,
-        ["select"] => DaemonCommand::SelectStrategy,
-        ["check"] => DaemonCommand::Diagnose,
-        ["doctor"] => DaemonCommand::Doctor,
-        ["strategy", id] => DaemonCommand::SetStrategy {
-            strategy_id: (*id).into(),
-        },
-        ["domains", "list"] => DaemonCommand::Domains,
-        ["domains", "add", domain] => DaemonCommand::AddDomain {
-            domain: (*domain).into(),
-        },
-        ["domains", "remove", domain] => DaemonCommand::RemoveDomain {
-            domain: (*domain).into(),
-        },
-        ["report", path] => {
-            report = Some(PathBuf::from(path));
-            DaemonCommand::Report
-        }
-        _ => bail!("{USAGE}"),
-    };
-    Ok(Options {
-        command,
-        report,
-        json,
-    })
+fn switch(word: &str) -> Option<bool> {
+    match word {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
 }
 
-async fn operation() -> Result<Value> {
-    tokio::time::timeout(Duration::from_secs(240), async {
+fn parse(args: &[String]) -> Result<(Request, Flags)> {
+    let flags = Flags {
+        json: args.iter().any(|s| s == "--json"),
+    };
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|s| !matches!(*s, "--json" | "--no-color"))
+        .collect();
+    let action = Request::Service;
+    let request = match words.as_slice() {
+        [] | ["help" | "--help" | "-h"] => Request::Help(None),
+        ["help", topic] | [topic, "--help" | "-h"] => Request::Help(Some((*topic).into())),
+        ["--version" | "-V" | "version"] => Request::Version,
+        ["explain" | "codes"] => Request::Explain(None),
+        ["explain", code] => Request::Explain(Some((*code).into())),
+        ["web"] => Request::Web,
+        ["status"] => action(Action::Status),
+        ["on"] => action(Action::On),
+        ["off"] => action(Action::Off),
+        ["select"] => action(Action::Select),
+        ["repair"] => action(Action::Repair),
+        ["check"] => action(Action::Check),
+        ["watch"] => action(Action::Watch),
+        ["cancel"] => action(Action::Cancel),
+        ["doctor"] => action(Action::Doctor),
+        ["strategies"] | ["strategy"] => action(Action::Strategies),
+        ["strategy", id] => action(Action::Strategy((*id).into())),
+        ["domains"] | ["domains", "list"] => action(Action::Domains),
+        ["domains", "add", domain] => action(Action::AddDomain((*domain).into())),
+        ["domains", "remove" | "rm", domain] => action(Action::RemoveDomain((*domain).into())),
+        ["youtube"] => action(Action::Youtube(None)),
+        ["youtube", mode] => action(Action::Youtube(Some((*mode).into()))),
+        ["telegram"] => action(Action::Telegram(None)),
+        ["telegram", state] if switch(state).is_some() => action(Action::Telegram(switch(state))),
+        ["dns", state] if switch(state).is_some() => {
+            action(Action::Dns(switch(state).unwrap_or_default()))
+        }
+        ["update"] => action(Action::Update),
+        ["logs"] => action(Action::Logs),
+        ["report", path] => action(Action::Report(PathBuf::from(path))),
+        [first, ..] if help::find(first).is_some() => {
+            bail!("Не те аргументы у «{first}». Как правильно: iolitctl help {first}")
+        }
+        [first, ..] => bail!("Нет такой команды: «{first}». Все команды: iolitctl help"),
+    };
+    Ok((request, flags))
+}
+
+async fn snapshot() -> Result<Snapshot> {
+    ipc::request_command(DaemonCommand::Snapshot).await
+}
+
+/// Waits for a long operation without drawing anything (JSON mode).
+async fn wait_quietly() -> Result<Operation> {
+    tokio::time::timeout(std::time::Duration::from_secs(300), async {
         loop {
-            let snapshot: Snapshot = ipc::request_command(DaemonCommand::Snapshot).await?;
+            let snapshot = snapshot().await?;
             if !snapshot.operation.busy {
                 if let Some(error) = &snapshot.operation.error {
                     bail!("{error}");
                 }
-                return Ok(serde_json::to_value(snapshot.operation)?);
+                return Ok(snapshot.operation);
             }
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
     })
     .await
-    .context("Истекло время ожидания. Проверьте состояние через iolitctl status.")?
+    .context("Истекло время ожидания. Проверьте состояние: iolitctl status")?
 }
 
-async fn execute(options: &Options) -> Result<Value> {
-    let mut data: Value = ipc::request_command(options.command.clone()).await?;
-    if matches!(
-        options.command,
-        DaemonCommand::SelectStrategy | DaemonCommand::Diagnose
-    ) {
-        data = operation().await?;
+fn save_report(path: &std::path::Path, data: &Value) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut file =
+        tempfile::NamedTempFile::new_in(parent).context("Не удалось создать файл отчёта")?;
+    serde_json::to_writer_pretty(&mut file, data)?;
+    file.write_all(b"\n")?;
+    file.persist(path).context("Не удалось сохранить отчёт")?;
+    Ok(())
+}
+
+/// Machine answer: the daemon's data for `{"ok": true, "data": …}`.
+async fn run_json(action: &Action) -> Result<Value> {
+    let mut data: Value = ipc::request_command(action.command()).await?;
+    if action.waits().is_some() {
+        data = serde_json::to_value(wait_quietly().await?)?;
     }
-    if let Some(path) = &options.report {
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(std::path::Path::new("."));
-        let mut file =
-            tempfile::NamedTempFile::new_in(parent).context("Не удалось создать файл отчёта")?;
-        serde_json::to_writer_pretty(&mut file, &data)?;
-        file.write_all(b"\n")?;
-        file.persist(path).context("Не удалось сохранить отчёт")?;
-        return Ok(json!({"path":path}));
+    if let Action::Report(path) = action {
+        save_report(path, &data)?;
+        return Ok(json!({ "path": path }));
     }
     Ok(data)
 }
 
-fn human(command: &DaemonCommand, data: Value) -> Result<()> {
-    match command {
-        DaemonCommand::Snapshot => {
-            let snapshot: Snapshot = serde_json::from_value(data)?;
-            let s = snapshot.service;
-            println!(
-                "Iolit {}\nОбход {}\nДвижок {}\nСтратегия {}",
-                snapshot.version,
-                if s.running {
-                    "включён"
-                } else {
-                    "выключен"
-                },
-                s.engine,
-                s.strategy
-            );
-            for warning in s.warnings {
-                println!("{warning}");
-            }
-            if snapshot.operation.busy {
-                println!("{}", snapshot.operation.stage);
-            }
-            if let Some(error) = snapshot.operation.error {
-                println!("{error}");
+fn print(lines: Vec<String>) {
+    let mut out = std::io::stdout().lock();
+    for line in lines {
+        let _ = writeln!(out, "{line}");
+    }
+}
+
+/// Follows a running operation and shows how it ended.
+async fn follow(screen: &Screen<'_>, title: &str, cancel: bool) -> Result<()> {
+    let outcome = live::Follow {
+        theme: screen.theme,
+        columns: screen.columns,
+        title,
+        cancel,
+    }
+    .run()
+    .await?;
+    let state = match outcome {
+        live::Outcome::Done(state) => state,
+        live::Outcome::Cancelled => {
+            print(vec![String::new()]);
+            print(screen.result(
+                false,
+                "Отменено. Служба вернула настройку, которая была до подбора.",
+            ));
+            print(vec![String::new()]);
+            return Err(Interrupted.into());
+        }
+        live::Outcome::Left => {
+            print(screen.text(
+                Role::Dim,
+                2,
+                "Перестали следить. Служба продолжает, проверить: iolitctl status",
+            ));
+            return Ok(());
+        }
+    };
+    if let Some(error) = &state.operation.error {
+        let mut lines = vec![String::new(), screen.title(&state.operation.stage)];
+        if !state.operation.results.is_empty() {
+            lines.push(String::new());
+            lines.extend(screen.checks(&state.operation.results));
+        }
+        lines.push(String::new());
+        print(lines);
+        bail!("{error}");
+    }
+    print(screen.finished(&state.operation, &state.strategies));
+    Ok(())
+}
+
+async fn run(action: Action, screen: &Screen<'_>) -> Result<()> {
+    let t = screen.theme;
+    match &action {
+        Action::Status => print(screen.status(&snapshot().await?)),
+        Action::Strategies => print(screen.strategies(&snapshot().await?)),
+        Action::Youtube(None) => print(screen.video(&snapshot().await?)),
+        Action::Telegram(None) => print(screen.telegram(&snapshot().await?)),
+        Action::Watch => {
+            let state = snapshot().await?;
+            if state.operation.busy {
+                follow(screen, "Идёт проверка", false).await?;
+            } else {
+                print(vec![String::new()]);
+                print(screen.text(
+                    Role::Dim,
+                    2,
+                    "Сейчас ничего не проверяется. Последний результат:",
+                ));
+                print(screen.finished(&state.operation, &state.strategies));
             }
         }
-        DaemonCommand::SelectStrategy | DaemonCommand::Diagnose => {
-            let op: Operation = serde_json::from_value(data)?;
-            println!("{}", op.stage);
-            for check in op.results {
-                println!(
-                    "{} · {} · {} мс · {}",
-                    check.name,
-                    check.protocol,
-                    check.latency_ms,
-                    if check.ok {
-                        "доступно"
-                    } else {
-                        "ошибка"
-                    }
-                );
-                if !check.detail.is_empty() {
-                    println!("{}", check.detail);
-                }
-                if let Some(warning) = check.warning {
-                    println!("{warning}");
-                }
-            }
-            if let Some(winner) = op.winner {
-                println!("Выбрана стратегия {winner}");
-            }
-            if let Some(notice) = op.notice {
-                println!("{notice}");
-            }
+        Action::Update => {
+            let state = snapshot().await?;
+            let Some(version) = state.app.available else {
+                print(screen.result(true, &format!("Стоит последняя версия, {}", state.version)));
+                return Ok(());
+            };
+            let _: Value = ipc::request_command(action.command()).await?;
+            print(screen.result(
+                true,
+                &format!("Ставим версию {version}. Окно и служба перезапустятся сами."),
+            ));
         }
-        DaemonCommand::Doctor => {
-            let doctor: DoctorResult = serde_json::from_value(data)?;
-            for check in doctor.checks {
-                match check.code {
-                    Some(code) => println!("{} · проблема [{code}]", check.name),
-                    None if check.ok => println!("{} · OK", check.name),
-                    None => println!("{} · проблема", check.name),
-                }
-                if let Some(detail) = check.detail {
-                    println!("{detail}");
-                }
+        Action::Doctor => {
+            if t.tty {
+                print(screen.text(Role::Dim, 2, "Проверяем систему…"));
             }
-        }
-        DaemonCommand::Domains => {
-            for domain in serde_json::from_value::<Vec<String>>(data)? {
-                println!("{domain}");
+            let result: DoctorResult = ipc::request_command(action.command()).await?;
+            if t.tty {
+                // The progress line above gives way to the result.
+                print!("\x1b[1F\x1b[2K");
             }
+            print(screen.doctor(&result));
         }
-        DaemonCommand::Enable => println!("Обход включён"),
-        DaemonCommand::Disable => println!("Обход выключен"),
-        DaemonCommand::Report => {
-            println!("Отчёт сохранён в {}", data["path"].as_str().unwrap_or(""))
+        Action::Domains => {
+            let domains: Vec<String> = ipc::request_command(action.command()).await?;
+            print(screen.domains(&domains));
         }
-        _ => println!("Готово"),
+        Action::Logs => {
+            let lines: Vec<String> = ipc::request_command(action.command()).await?;
+            if lines.is_empty() {
+                print(screen.text(Role::Dim, 2, "Журнал пуст: движок ещё не запускался."));
+            }
+            print(lines.iter().map(|l| t.paint(Role::Dim, l)).collect());
+        }
+        Action::Report(path) => {
+            let data: Value = ipc::request_command(action.command()).await?;
+            save_report(path, &data)?;
+            print(screen.result(true, &format!("Отчёт сохранён: {}", path.display())));
+            print(screen.text(
+                Role::Dim,
+                4,
+                "IP-адреса и свои сайты в нём скрыты. Приложите файл к issue на GitHub.",
+            ));
+        }
+        _ => {
+            let _: Value = ipc::request_command(action.command()).await?;
+            if let Some(title) = action.waits() {
+                return follow(screen, title, true).await;
+            }
+            after(action, screen).await?;
+        }
+    }
+    Ok(())
+}
+
+/// What a quick change did, read from the service's state after it.
+async fn after(action: Action, screen: &Screen<'_>) -> Result<()> {
+    let state = snapshot().await?;
+    let name = || view::strategy_name(&state.strategies, &state.service.strategy).to_owned();
+    match action {
+        Action::On if state.operation.busy => {
+            print(vec![String::new()]);
+            print(screen.text(
+                Role::Label,
+                2,
+                "Первое включение: служба сама подберёт стратегию.",
+            ));
+            return follow(screen, "Подбираем стратегию", true).await;
+        }
+        Action::On => print(screen.result(true, &format!("Обход включён · {}", name()))),
+        Action::Off => print(screen.result(true, "Обход выключен")),
+        Action::Cancel => print(screen.result(
+            true,
+            "Отменяем. Служба вернёт настройку, которая была до подбора.",
+        )),
+        Action::Strategy(_) => {
+            print(screen.result(true, &format!("Стратегия выбрана: {}", name())))
+        }
+        Action::AddDomain(domain) => print(screen.result(true, &format!("Добавлен {domain}"))),
+        Action::RemoveDomain(domain) => print(screen.result(true, &format!("Убран {domain}"))),
+        Action::Youtube(_) => print(screen.video(&state)),
+        Action::Telegram(_) => print(screen.telegram(&state)),
+        Action::Dns(true) => print(screen.result(true, "Защищённый DNS включён")),
+        Action::Dns(false) => {
+            print(screen.result(true, "Защищённый DNS выключен, прежние настройки вернулись"))
+        }
+        _ => print(screen.result(true, "Готово")),
     }
     Ok(())
 }
@@ -217,54 +410,88 @@ fn home_addresses(text: &str) -> Vec<std::net::Ipv4Addr> {
         .collect()
 }
 
-#[tokio::main]
-async fn main() -> std::process::ExitCode {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if args == ["--help"] || args == ["-h"] || args.is_empty() {
-        println!("{USAGE}");
-        return std::process::ExitCode::SUCCESS;
-    }
-    if args == ["--version"] {
-        println!("iolitctl {}", zapret_core::VERSION);
-        return std::process::ExitCode::SUCCESS;
-    }
-    if args == ["web"] {
-        return match web_links() {
-            Ok(links) => {
-                println!("Откройте в браузере на устройстве из домашней сети:");
-                for link in links {
-                    println!("  {link}");
-                }
-                println!("Ссылка содержит ключ доступа: не пересылайте её.");
-                std::process::ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("{error:#}");
-                std::process::ExitCode::FAILURE
-            }
-        };
-    }
-    let json_mode = args.iter().any(|s| s == "--json");
-    let result = async {
-        let options = parse(&args)?;
-        let data = execute(&options).await?;
-        if options.json {
-            println!("{}", json!({"ok":true, "data":data}));
-        } else {
-            human(&options.command, data)?;
+fn explained(code: ErrorCode) -> Value {
+    let info = explain::explain(code);
+    json!({"code": code, "title": info.title, "meaning": info.meaning, "action": info.action})
+}
+
+async fn handle(request: Request, flags: &Flags, screen: &Screen<'_>) -> Result<()> {
+    let t = screen.theme;
+    match request {
+        Request::Help(None) => print(help::overview(t, screen.columns)),
+        Request::Help(Some(topic)) => match help::find(&topic) {
+            Some(command) => print(help::command(t, screen.columns, command)),
+            None => bail!("Нет такой команды: «{topic}». Все команды: iolitctl help"),
+        },
+        Request::Version => say(format!("iolitctl {}", zapret_core::VERSION)),
+        Request::Explain(None) if flags.json => {
+            let codes: Vec<Value> = ErrorCode::ALL.into_iter().map(explained).collect();
+            say(json!({"ok": true, "data": codes}));
         }
-        Ok::<_, anyhow::Error>(())
+        Request::Explain(None) => print(screen.codes()),
+        Request::Explain(Some(text)) => {
+            let code = explain::parse(&text).with_context(|| {
+                format!("Нет такого кода: «{text}». Все коды: iolitctl explain")
+            })?;
+            if flags.json {
+                say(json!({"ok": true, "data": explained(code)}));
+            } else {
+                print(screen.explanation(code));
+            }
+        }
+        Request::Web => {
+            let links = web_links()?;
+            if flags.json {
+                say(json!({"ok": true, "data": links}));
+            } else {
+                print(screen.web(&links));
+            }
+        }
+        Request::Service(action) if flags.json => {
+            let data = run_json(&action).await?;
+            say(json!({"ok": true, "data": data}));
+        }
+        Request::Service(action) => run(action, screen).await?,
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let json_mode = args.iter().any(|s| s == "--json");
+    let no_color = args.iter().any(|s| s == "--no-color");
+    let theme = Theme::detect(no_color);
+    let columns = term::size().0;
+    let screen = Screen {
+        theme: &theme,
+        columns,
+    };
+    let result = async {
+        let (request, flags) = parse(&args)?;
+        handle(request, &flags, &screen).await
     }
     .await;
     match result {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) if error.is::<Interrupted>() => ExitCode::from(130),
         Err(error) => {
+            let text = format!("{error:#}");
             if json_mode {
-                println!("{}", json!({"ok":false, "error":format!("{error:#}")}));
+                let code = zapret_core::codes::marked(&text);
+                say(json!({"ok": false, "error": text, "code": code}));
             } else {
-                eprintln!("{error:#}");
+                let theme = Theme::detect_stderr(no_color);
+                let screen = Screen {
+                    theme: &theme,
+                    columns,
+                };
+                let mut err = std::io::stderr().lock();
+                for line in screen.error(&text) {
+                    let _ = writeln!(err, "{line}");
+                }
             }
-            std::process::ExitCode::FAILURE
+            ExitCode::FAILURE
         }
     }
 }
@@ -273,6 +500,17 @@ async fn main() -> std::process::ExitCode {
 mod tests {
     use super::*;
 
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    fn action(line: &str) -> Action {
+        match parse(&words(line)).unwrap().0 {
+            Request::Service(action) => action,
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn web_links_use_home_addresses_only() {
         let text = "1: lo    inet 127.0.0.1/8 scope host lo\n4: br-lan    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan\n5: wan    inet 100.70.3.4/10 scope global wan\n6: wan6    inet 85.1.2.3/24 scope global wan6\n";
@@ -280,5 +518,37 @@ mod tests {
             home_addresses(text),
             vec!["192.168.1.1".parse::<std::net::Ipv4Addr>().unwrap()]
         );
+    }
+
+    #[test]
+    fn commands_parse_and_keep_their_wire_form() {
+        let request = |line: &str| parse(&words(line)).unwrap().0;
+        assert_eq!(action("on --json"), Action::On);
+        assert_eq!(request("help select"), Request::Help(Some("select".into())));
+        assert_eq!(
+            request("select --help"),
+            Request::Help(Some("select".into()))
+        );
+        assert_eq!(
+            request("explain wd-busy"),
+            Request::Explain(Some("wd-busy".into()))
+        );
+        assert_eq!(action("telegram on"), Action::Telegram(Some(true)));
+        assert_eq!(action("domains list"), Action::Domains);
+        assert_eq!(action("strategy"), Action::Strategies);
+        // Scripts in the repository rely on these.
+        assert!(matches!(action("check").command(), DaemonCommand::Diagnose));
+        assert!(matches!(
+            action("report /tmp/r.json").command(),
+            DaemonCommand::Report
+        ));
+        assert!(matches!(
+            action("domains add a.example").command(),
+            DaemonCommand::AddDomain { .. }
+        ));
+        let wrong = parse(&words("on unexpected")).err().unwrap().to_string();
+        assert!(wrong.contains("iolitctl help on"));
+        assert!(parse(&words("dns maybe")).is_err());
+        assert!(parse(&words("frobnicate")).is_err());
     }
 }
