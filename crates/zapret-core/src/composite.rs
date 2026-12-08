@@ -83,7 +83,7 @@ fn global(arg: &str, engine: WindowsEngine) -> bool {
     }
 }
 
-fn template_name(profile: &[String]) -> Option<&str> {
+pub(crate) fn template_name(profile: &[String]) -> Option<&str> {
     profile.iter().find_map(|a| {
         (a == "--template")
             .then_some("")
@@ -157,7 +157,7 @@ pub fn slot(profile: &[String]) -> Option<Slot> {
 
 /// Profiles of a strategy, without `--new` and without the global options,
 /// which come first in their order.
-fn profiles(strategy: &Strategy) -> (Vec<String>, Vec<Vec<String>>) {
+pub(crate) fn profiles(strategy: &Strategy) -> (Vec<String>, Vec<Vec<String>>) {
     let engine = windows_engine(strategy);
     let mut header = Vec::new();
     let mut profiles = vec![Vec::new()];
@@ -175,7 +175,7 @@ fn profiles(strategy: &Strategy) -> (Vec<String>, Vec<Vec<String>>) {
 
 /// The base's global options plus the donor's missing ones; `None` when they
 /// define the same blob differently (winws2 refuses duplicate blob names).
-fn merge_globals(base: &[String], donor: &[String]) -> Option<Vec<String>> {
+pub(crate) fn merge_globals(base: &[String], donor: &[String]) -> Option<Vec<String>> {
     let blob = |a: &String| {
         a.strip_prefix("--blob=")?
             .split(':')
