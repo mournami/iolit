@@ -11,6 +11,12 @@
 //! exactly what the user chose. A profile gets more numbers only from
 //! strategies with a profile of the same filters (Flowseal names them and
 //! keeps the filters the same) and a different technique.
+//!
+//! On Windows winws2 diverts only outgoing packets of the strategy's ports
+//! (and incoming SYN+ACK, FIN and RST). There a rotated strategy also takes
+//! the replies of HTTP and HTTPS, so circular can see a site load, and UDP
+//! profiles keep their technique: without the replies every UDP flow would
+//! look blocked.
 use crate::{
     Strategy,
     composite::{merge_globals, profiles, template_name},
@@ -21,6 +27,35 @@ use crate::{
 pub const LUA: &str = "zapret-auto.lua";
 /// Techniques per profile, the base's included.
 pub const MAX_TECHNIQUES: usize = 4;
+/// The replies winws2 diverts for circular on Windows.
+pub const WINDOWS_REPLIES: &str = "--wf-tcp-in=80,443";
+
+/// Where the rotated strategy runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    /// nfqws2: the capture rules pass the first replies of every flow.
+    Linux,
+    /// winws2: only TCP profiles rotate, with [`WINDOWS_REPLIES`].
+    Windows,
+}
+
+impl Platform {
+    /// The platform this program was built for.
+    pub const fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+/// Whether a profile with these filters may rotate on `platform`.
+fn rotates(filters: &[String], platform: Platform) -> bool {
+    platform == Platform::Linux
+        || (filters.iter().any(|a| a.starts_with("--filter-tcp="))
+            && !filters.iter().any(|a| a.starts_with("--filter-udp=")))
+}
 
 const ACTIONS: [&str; 4] = ["--payload=", "--in-range=", "--out-range=", "--lua-desync="];
 
@@ -70,7 +105,7 @@ pub const LUA_INIT: &str = "--lua-init=@@lua/zapret-auto.lua";
 /// `base` with the techniques of the strategies that follow it in the
 /// catalog, wrapping around, so different choices get different fallbacks.
 /// The composite is never a donor.
-pub fn from_catalog(base: &Strategy, catalog: &[Strategy]) -> Option<Strategy> {
+pub fn from_catalog(base: &Strategy, catalog: &[Strategy], platform: Platform) -> Option<Strategy> {
     let usable: Vec<&Strategy> = catalog
         .iter()
         .filter(|s| s.supported && s.id != crate::composite::ID)
@@ -85,12 +120,17 @@ pub fn from_catalog(base: &Strategy, catalog: &[Strategy]) -> Option<Strategy> {
         .copied()
         .filter(|s| s.id != base.id)
         .collect();
-    rotate(base, &others, LUA_INIT)
+    rotate(base, &others, LUA_INIT, platform)
 }
 
 /// `base` with the techniques of `others` (in their order) as fallbacks, or
 /// `None` when nothing would change. `lua_init` loads [`LUA`].
-pub fn rotate(base: &Strategy, others: &[&Strategy], lua_init: &str) -> Option<Strategy> {
+pub fn rotate(
+    base: &Strategy,
+    others: &[&Strategy],
+    lua_init: &str,
+    platform: Platform,
+) -> Option<Strategy> {
     if windows_engine(base) != WindowsEngine::Winws2 {
         return None;
     }
@@ -109,9 +149,9 @@ pub fn rotate(base: &Strategy, others: &[&Strategy], lua_init: &str) -> Option<S
     let mut changed = false;
     let mut result = Vec::new();
     for profile in base_profiles {
-        let Some((filters, own)) =
-            split(&profile).filter(|(_, t)| template_name(&profile).is_none() && !t.is_empty())
-        else {
+        let Some((filters, own)) = split(&profile).filter(|(f, t)| {
+            template_name(&profile).is_none() && !t.is_empty() && rotates(f, platform)
+        }) else {
             result.push(profile);
             continue;
         };
@@ -127,9 +167,13 @@ pub fn rotate(base: &Strategy, others: &[&Strategy], lua_init: &str) -> Option<S
             else {
                 continue;
             };
-            if !techniques.contains(&theirs) {
+            if techniques.contains(&theirs) {
+                continue;
+            }
+            // Fits the base, but maybe not an earlier donor's options.
+            if let Some(next) = merge_globals(&header, merged) {
                 techniques.push(theirs);
-                header = merge_globals(&header, merged).expect("merged with the base before");
+                header = next;
             }
         }
         if techniques.len() == 1 {
@@ -158,6 +202,9 @@ pub fn rotate(base: &Strategy, others: &[&Strategy], lua_init: &str) -> Option<S
     }
     if !header.iter().any(|a| a == lua_init) {
         header.push(lua_init.to_owned());
+    }
+    if platform == Platform::Windows && !header.iter().any(|a| a.starts_with("--wf-tcp-in=")) {
+        header.push(WINDOWS_REPLIES.to_owned());
     }
     let mut arguments = header;
     for (i, profile) in result.into_iter().enumerate() {
@@ -197,7 +244,7 @@ mod tests {
             "b",
             "--lua-init=@@lua/zapret-lib.lua --blob=b:@bin/b.bin --new --name=YT --filter-tcp=443 --hostlist=@lists/g.txt --payload=tls_client_hello --lua-desync=fake:blob=b --lua-desync=fakedsplit --new --name=Voice --filter-udp=50000 --lua-desync=fake:blob=x",
         );
-        let rotated = rotate(&base, &[&other], INIT).unwrap();
+        let rotated = rotate(&base, &[&other], INIT, Platform::Linux).unwrap();
         let text = rotated.arguments.join(" ");
         assert!(text.starts_with("--lua-init=@@lua/zapret-lib.lua --blob=b:@bin/b.bin --lua-init=@@lua/zapret-auto.lua --new"));
         assert!(text.contains(
@@ -219,7 +266,7 @@ mod tests {
             )
         };
         let catalog: Vec<Strategy> = ["a", "b", "c", "d", "e", "f"].map(make).into();
-        let text = from_catalog(&catalog[4], &catalog)
+        let text = from_catalog(&catalog[4], &catalog, Platform::Linux)
             .unwrap()
             .arguments
             .join(" ");
@@ -239,9 +286,9 @@ mod tests {
             "a",
             "--lua-init=@@lua/l.lua --new --filter-tcp=443 --lua-desync=fake",
         );
-        assert!(rotate(&base, &[&base.clone()], INIT).is_none());
+        assert!(rotate(&base, &[&base.clone()], INIT, Platform::Linux).is_none());
         let winws = strategy("w", "--wf-tcp=443 --dpi-desync=fake");
-        assert!(rotate(&winws, &[&base], INIT).is_none());
+        assert!(rotate(&winws, &[&base], INIT, Platform::Linux).is_none());
     }
 
     #[test]
@@ -265,11 +312,78 @@ mod tests {
             "--lua-init=@@lua/l.lua --blob=x:@2 --new --filter-tcp=443 --lua-desync=t1",
         );
         let refs: Vec<&Strategy> = others.iter().collect();
-        let text = rotate(&base, &refs, INIT).unwrap().arguments.join(" ");
+        let text = rotate(&base, &refs, INIT, Platform::Linux)
+            .unwrap()
+            .arguments
+            .join(" ");
         assert!(
             text.contains("t4:strategy=4") && !text.contains("t5"),
             "{text}"
         );
-        assert!(rotate(&base2, &[&clash], INIT).is_none());
+        assert!(rotate(&base2, &[&clash], INIT, Platform::Linux).is_none());
+    }
+
+    #[test]
+    fn on_windows_only_tcp_rotates_and_takes_the_replies() {
+        let make = |id: &str, desync: &str| {
+            strategy(
+                id,
+                &format!(
+                    "--wf-tcp-out=80,443 --wf-udp-out=443 --lua-init=@@lua/l.lua \
+                     --new --name=TLS --filter-tcp=443 --lua-desync={desync} \
+                     --new --name=Quic --filter-udp=443 --lua-desync=q{desync}"
+                ),
+            )
+        };
+        let base = make("a", "t1");
+        let other = make("b", "t2");
+        let windows = rotate(&base, &[&other], INIT, Platform::Windows)
+            .unwrap()
+            .arguments
+            .join(" ");
+        assert!(windows.contains("t2:strategy=2"), "{windows}");
+        assert!(!windows.contains("qt2"), "{windows}");
+        assert!(
+            windows.contains("--lua-init=@@lua/zapret-auto.lua --wf-tcp-in=80,443 --new"),
+            "{windows}"
+        );
+        let linux = rotate(&base, &[&other], INIT, Platform::Linux)
+            .unwrap()
+            .arguments
+            .join(" ");
+        assert!(linux.contains("qt2:strategy=2") && !linux.contains("--wf-tcp-in"));
+        // UDP alone: nothing rotates on Windows.
+        let udp = |id: &str, d: &str| {
+            strategy(
+                id,
+                &format!("--wf-udp-out=443 --new --filter-udp=443 --lua-desync={d}"),
+            )
+        };
+        assert!(rotate(&udp("a", "x"), &[&udp("b", "y")], INIT, Platform::Windows).is_none());
+    }
+
+    #[test]
+    fn skips_a_donor_that_clashes_with_an_earlier_one() {
+        let make = |id: &str, blob: &str, desync: &str| {
+            strategy(
+                id,
+                &format!(
+                    "--lua-init=@@lua/l.lua{blob} --new --filter-tcp=443 --lua-desync={desync}"
+                ),
+            )
+        };
+        let base = make("a", "", "t1");
+        let b = make("b", " --blob=x:@1", "t2");
+        let c = make("c", " --blob=x:@2", "t3");
+        let d = make("d", "", "t4");
+        let text = rotate(&base, &[&b, &c, &d], INIT, Platform::Linux)
+            .unwrap()
+            .arguments
+            .join(" ");
+        assert!(
+            text.contains("t2:strategy=2") && text.contains("t4:strategy=3"),
+            "{text}"
+        );
+        assert!(!text.contains("t3") && !text.contains("x:@2"), "{text}");
     }
 }

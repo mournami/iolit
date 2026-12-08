@@ -168,7 +168,11 @@ impl<E: Engine> Controller<E> {
                 .filter(|s| s.supported)
                 .map(video)
                 .collect::<Result<_>>()?;
-            if let Some(rotated) = zapret_core::rotation::from_catalog(&strategy, &catalog) {
+            if let Some(rotated) = zapret_core::rotation::from_catalog(
+                &strategy,
+                &catalog,
+                zapret_core::rotation::Platform::current(),
+            ) {
                 strategy = rotated;
             }
         }
@@ -262,7 +266,7 @@ impl<E: Engine> Controller<E> {
     }
     async fn set_auto_switch(&mut self, enabled: bool) -> Result<()> {
         let Some(old) = self.auto_switch() else {
-            bail!("Автоматическое переключение пока есть только на Linux");
+            bail!("В этом наборе стратегий нет автоматического переключения");
         };
         if old == enabled {
             return Ok(());

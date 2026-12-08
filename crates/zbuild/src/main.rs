@@ -11,7 +11,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use zapret_core::{bundle::extract_tar_gz, compiler, targets, youtube_ws};
+use zapret_core::{bundle::extract_tar_gz, compiler, rotation, targets, youtube_ws};
 
 const USAGE: &str = "usage:
   zbuild prepare-windows [--root DIR] [--flowseal-url URL --flowseal-sha256 HEX]
@@ -198,6 +198,9 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
     // Flowseal 2.0 (zapret2): the Lua scripts winws2 loads with --lua-init.
     if source.join("lua").is_dir() {
         copy_tree(&source.join("lua"), &target.join("lua"))?;
+        // zapret2's automation library for automatic switching, from the
+        // pinned zapret2 release: Flowseal does not ship it.
+        linux::add_auto_lua(root, &target)?;
     }
     for name in USER_LISTS {
         fs::OpenOptions::new()
@@ -208,8 +211,19 @@ fn prepare_windows(root: &Path, source: Option<(&str, &str)>) -> Result<()> {
 
     let (catalog, youtube) = compile_strategies(&source)?;
     let variants = youtube.iter().flat_map(|y| &y.modes);
+    // Automatic switching: every strategy with the others' techniques.
+    let rotated: Vec<_> = if target.join("lua").join(rotation::LUA).is_file() {
+        catalog
+            .iter()
+            .filter(|s| s.supported)
+            .filter_map(|s| rotation::from_catalog(s, &catalog, rotation::Platform::Windows))
+            .collect()
+    } else {
+        Vec::new()
+    };
     for arguments in catalog
         .iter()
+        .chain(&rotated)
         .map(|s| &s.arguments)
         .chain(variants.flat_map(|m| [&m.options, &m.profile]))
     {

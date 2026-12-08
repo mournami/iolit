@@ -81,7 +81,9 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     // fallbacks must start too.
     if runtime.join("lua").join(rotation::LUA).is_file() {
         for strategy in catalog.iter().filter(|s| s.supported) {
-            if let Some(rotated) = rotation::from_catalog(strategy, &catalog) {
+            if let Some(rotated) =
+                rotation::from_catalog(strategy, &catalog, rotation::Platform::Linux)
+            {
                 let profile = nfqws::translate(&rotated, runtime_str, data)
                     .with_context(|| format!("Automatic switching for {}", strategy.id))?;
                 add_payloads(&profile, &source, &runtime)?;
@@ -113,7 +115,7 @@ pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn add_auto_lua(root: &Path, runtime: &Path) -> Result<()> {
+pub(crate) fn add_auto_lua(root: &Path, runtime: &Path) -> Result<()> {
     let lock: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("resources/upstream.lock.json"))?)?;
     let digest = lock["zapret2"]["auto_lua_sha256"]
