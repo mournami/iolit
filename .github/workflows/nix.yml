@@ -1,0 +1,26 @@
+name: Nix flake
+# Separate from the build checks, so a nixpkgs problem never blocks a release.
+on:
+  push:
+    branches: [main]
+    paths: ['flake.*', 'nix/**', 'crates/**', 'src-tauri/**', 'ui/**', 'Cargo.*', 'package*.json', 'resources/**', '.github/workflows/nix.yml']
+  pull_request:
+    paths: ['flake.*', 'nix/**', 'crates/**', 'src-tauri/**', 'ui/**', 'Cargo.*', 'package*.json', 'resources/**', '.github/workflows/nix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nixos:
+    name: Build the flake and boot the NixOS module
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: system-features = kvm nixos-test benchmark big-parallel
+      - name: Allow KVM for the test VM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: nix flake check -L

@@ -91,6 +91,20 @@ the AppImage executable (`chmod +x`) and run it as your regular user. If FUSE is
 unavailable, add `--appimage-extract-and-run`. It is built on Ubuntu 24.04 and
 may not start on systems with an older glibc.
 
+**Nix.** On NixOS add the flake and enable the module (experimental, built
+from source):
+
+```nix
+inputs.iolit.url = "github:mournami/iolit";
+# in the system's modules:
+iolit.nixosModules.default
+{
+  services.iolit.enable = true;
+  services.iolit.gui.enable = true; # the window
+  users.users.alice.extraGroups = [ "iolit" ]; # your user name
+}
+```
+
 **Terminal.** `iolitctl` runs the service without the window: `iolitctl status`,
 `iolitctl on`, `iolitctl select`. `iolitctl help` lists the commands,
 `iolitctl help select` explains one, and `iolitctl explain CODE` explains an

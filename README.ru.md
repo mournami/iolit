@@ -89,6 +89,20 @@ sudo sh iolit/install.sh
 `--appimage-extract-and-run`. AppImage собран на Ubuntu 24.04 и на системах со
 старой glibc может не запуститься.
 
+**Nix.** На NixOS подключи flake и включи модуль (экспериментально, собирается
+из исходников):
+
+```nix
+inputs.iolit.url = "github:mournami/iolit";
+# в modules системы:
+iolit.nixosModules.default
+{
+  services.iolit.enable = true;
+  services.iolit.gui.enable = true; # окно
+  users.users.alice.extraGroups = [ "iolit" ]; # твой пользователь
+}
+```
+
 **Терминал.** Служба управляется и без окна: `iolitctl status`, `iolitctl on`,
 `iolitctl select`. Все команды покажет `iolitctl help`, подробно об одной —
 `iolitctl help select`, что значит код ошибки — `iolitctl explain КОД`. Пакеты DEB
