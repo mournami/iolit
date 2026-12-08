@@ -23,10 +23,12 @@ fn bundle_files(root: &Path, platform: &str) -> Result<BTreeMap<String, PathBuf>
     let runtime = root.join("resources/runtime");
     let mut files = BTreeMap::new();
     bundle::walk(&runtime.join(platform), platform, &mut files)?;
-    let licenses = if platform == "linux" {
-        root.join("licenses")
-    } else {
+    // The Windows runtime carries its own copy; Linux and macOS ship the
+    // repository's.
+    let licenses = if platform == "windows" {
         runtime.join("licenses")
+    } else {
+        root.join("licenses")
     };
     bundle::walk(&licenses, "licenses", &mut files)?;
     if !files.contains_key(&format!("{platform}/strategies.json")) {
@@ -56,7 +58,7 @@ pub fn platform_bundle(
     platform: &str,
 ) -> Result<Manifest> {
     ensure!(
-        matches!(platform, "windows" | "linux"),
+        matches!(platform, "windows" | "linux" | "macos"),
         "Unsupported bundle platform"
     );
     if !bundle::valid_version(version) {
@@ -79,7 +81,7 @@ pub fn platform_bundle(
             path: if platform == "windows" {
                 format!("bundle-{version}.tar.gz")
             } else {
-                format!("bundle-linux-{version}.tar.gz")
+                format!("bundle-{platform}-{version}.tar.gz")
             },
             sha256: bundle::sha256_hex(&bytes),
         },

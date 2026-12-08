@@ -25,9 +25,17 @@ impl Os {
     }
 }
 
-pub fn prepare(root: &Path, out: &Path, engine: Option<&Path>, os: Os) -> Result<()> {
+/// `source`: a Flowseal release other than the pinned one (URL, SHA-256),
+/// for the bundle workflow.
+pub fn prepare(
+    root: &Path,
+    out: &Path,
+    engine: Option<&Path>,
+    os: Os,
+    source: Option<(&str, &str)>,
+) -> Result<()> {
     let name = os.name();
-    let archive = flowseal_archive(root, None)?;
+    let archive = flowseal_archive(root, source)?;
     let scratch = tempfile::tempdir()?;
     let extracted = scratch.path().join("flowseal");
     extract_tar_gz(&fs::read(archive)?, &extracted)?;

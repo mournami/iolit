@@ -161,7 +161,7 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<()> {
     let data = data_dir()?;
     // Downloaded bundles stay under the admin-only install folder (see updater).
     let key = updater::public_key();
-    let store = Store::new(install.join("bundles"), install.join("windows"));
+    let store = Store::new(install.join("bundles"), install.join("windows"), "windows");
     let (root, bundle, warning) = store.startup(key.as_ref());
     let mut controller = match Controller::new(root, data.clone(), Winws::default()) {
         Ok(controller) => controller,

@@ -34,6 +34,12 @@ pub const LINUX_DATA: &str = "/var/lib/iolit";
 /// The AppImage the Linux service downloaded for an AppImage window, with
 /// its signed manifest: written by root only, readable by everyone.
 pub const LINUX_APPIMAGE_DIR: &str = "/var/cache/iolit";
+/// Downloaded strategy bundles on Linux and macOS: written by root only and
+/// readable by the engine, which drops root. Linux keeps them with the
+/// downloaded AppImage, which uninstalling removes; macOS in the program
+/// folder, as Windows does.
+pub const LINUX_BUNDLES: &str = "/var/cache/iolit/bundles";
+pub const MAC_BUNDLES: &str = "/Library/Iolit/bundles";
 /// Group whose members may control the Linux service without sudo.
 pub const LINUX_GROUP: &str = "iolit";
 /// This platform's service socket, data folder and control group.
@@ -43,12 +49,21 @@ pub const UNIX_SOCKET: &str = MAC_SOCKET;
 pub const UNIX_DATA: &str = MAC_DATA;
 #[cfg(target_os = "macos")]
 pub const UNIX_GROUP: &str = MAC_GROUP;
+#[cfg(target_os = "macos")]
+pub const UNIX_BUNDLES: &str = MAC_BUNDLES;
+#[cfg(target_os = "macos")]
+pub const UNIX_PLATFORM: &str = "macos";
 #[cfg(not(target_os = "macos"))]
 pub const UNIX_SOCKET: &str = LINUX_SOCKET;
 #[cfg(not(target_os = "macos"))]
 pub const UNIX_DATA: &str = LINUX_DATA;
 #[cfg(not(target_os = "macos"))]
 pub const UNIX_GROUP: &str = LINUX_GROUP;
+#[cfg(not(target_os = "macos"))]
+pub const UNIX_BUNDLES: &str = LINUX_BUNDLES;
+/// The top folder of this platform's strategy bundle.
+#[cfg(not(target_os = "macos"))]
+pub const UNIX_PLATFORM: &str = "linux";
 /// Router web interface (`zapretd --web`): its port and, in the data folder,
 /// the file with the access token.
 pub const WEB_PORT: u16 = 8089;

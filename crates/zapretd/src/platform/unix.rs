@@ -15,6 +15,7 @@ use crate::{
     operation::OperationManager,
     selector::NetworkProbes,
     service::{Controller, Daemon},
+    updater::{Store, Updater},
 };
 use anyhow::{Context, Result, bail};
 use std::{
@@ -149,14 +150,41 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     fs::create_dir_all(&data)?;
     // Settings, user domains and the Telegram proxy secret: root only.
     fs::set_permissions(&data, fs::Permissions::from_mode(0o700))?;
-    // Strategy bundles for Linux are not published yet (step L1), so only the
-    // built-in one is used and the bundle updater does not run.
     let _lock = service_lock(&data)?;
-    #[cfg(target_os = "linux")]
-    let engine = PlatformEngine::recover(&data).await?;
-    #[cfg(target_os = "macos")]
-    let engine = PlatformEngine::recover(&data)?;
-    let controller = Controller::new(install.join(RUNTIME), data, engine)?;
+    let recover = async || {
+        #[cfg(target_os = "linux")]
+        return PlatformEngine::recover(&data).await;
+        #[cfg(target_os = "macos")]
+        return PlatformEngine::recover(&data);
+    };
+    // Downloaded strategy bundles, as on Windows; the built-in one is the
+    // fallback. Routers keep the bundle of their archive.
+    let key = crate::updater::public_key();
+    let store = Store::new(
+        PathBuf::from(zapret_core::UNIX_BUNDLES),
+        install.join(RUNTIME),
+        zapret_core::UNIX_PLATFORM,
+    );
+    let (root, bundle, warning) = if web {
+        (install.join(RUNTIME), Default::default(), None)
+    } else {
+        store.startup(key.as_ref())
+    };
+    let mut controller = match Controller::new(root, data.clone(), recover().await?) {
+        Ok(controller) => controller,
+        Err(e) => {
+            let engine = recover().await?;
+            let mut controller = Controller::new(install.join(RUNTIME), data, engine)?;
+            controller.warning = Some(format!(
+                "Скачанный набор стратегий не загрузился, используется встроенный: {e:#}"
+            ));
+            controller
+        }
+    };
+    controller.bundle = bundle;
+    if controller.warning.is_none() {
+        controller.warning = warning;
+    }
     let operations = Arc::new(OperationManager::new(controller.data.clone()));
     let controller = Arc::new(Mutex::new(controller));
     let recovered = operations.recover(&controller).await;
@@ -180,6 +208,33 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
         controller.lock().await.warning = Some(format!(
             "Подбор после обновления движка не запустился: {e:#}"
         ));
+    }
+    if !web && let Some(key) = key {
+        match (
+            crate::updater::HttpFetch::new(),
+            crate::updater::load_sources(&install),
+        ) {
+            (Ok(fetch), Ok(sources)) => {
+                let updater = Arc::new(Updater::new(
+                    controller.clone(),
+                    operations.clone(),
+                    store,
+                    fetch,
+                    // Same checks before and after a bundle switch, so the
+                    // results compare; the built-in list never changes mid-run.
+                    Arc::new(NetworkProbes {
+                        targets: zapret_core::targets::TargetList::built_in(),
+                    }),
+                    key,
+                    sources,
+                ));
+                tokio::spawn(updater.run());
+            }
+            (fetch, sources) => {
+                let error = fetch.err().or(sources.err()).map(|e| format!("{e:#}"));
+                controller.lock().await.bundle.error = error;
+            }
+        }
     }
     tokio::spawn(crate::health::run(
         operations.clone(),

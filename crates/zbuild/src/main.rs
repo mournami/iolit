@@ -15,10 +15,11 @@ use zapret_core::{bundle::extract_tar_gz, compiler, rotation, targets, youtube_w
 
 const USAGE: &str = "usage:
   zbuild prepare-windows [--root DIR] [--flowseal-url URL --flowseal-sha256 HEX]
-  zbuild prepare-linux --out DIR [--root DIR] [--nfqws FILE]
-  zbuild prepare-macos --out DIR [--root DIR] [--nfqws FILE]
+  zbuild prepare-linux --out DIR [--root DIR] [--nfqws FILE] [--flowseal-url URL --flowseal-sha256 HEX]
+  zbuild prepare-macos --out DIR [--root DIR] [--nfqws FILE] [--flowseal-url URL --flowseal-sha256 HEX]
   zbuild bundle --version V --flowseal TAG [--root DIR] [--out DIR]
-  zbuild bundle-linux --version V --flowseal TAG [--root DIR] [--out DIR]
+  zbuild bundle-linux --version V --flowseal TAG [--root DIR] [--out DIR]   (from resources/runtime/linux)
+  zbuild bundle-macos --version V --flowseal TAG [--root DIR] [--out DIR]   (from resources/runtime/macos)
   zbuild sign --manifest FILE --out FILE       (key from ZAPRET_BUNDLE_SIGNING_KEY)
   zbuild public-key                            (key from ZAPRET_BUNDLE_SIGNING_KEY)
   zbuild verify --manifest FILE --archive FILE --public-key BASE64
@@ -77,15 +78,10 @@ fn main() -> Result<()> {
     match command.as_str() {
         "prepare-windows" => {
             opts.only(&["root", "flowseal-url", "flowseal-sha256"])?;
-            let source = match (opts.get("flowseal-url"), opts.get("flowseal-sha256")) {
-                (Some(url), Some(sha)) => Some((url, sha)),
-                (None, None) => None,
-                _ => bail!("--flowseal-url and --flowseal-sha256 go together"),
-            };
-            prepare_windows(&opts.root()?, source)
+            prepare_windows(&opts.root()?, flowseal_source(&opts)?)
         }
         "prepare-linux" | "prepare-macos" => {
-            opts.only(&["root", "out", "nfqws"])?;
+            opts.only(&["root", "out", "nfqws", "flowseal-url", "flowseal-sha256"])?;
             linux::prepare(
                 &opts.root()?,
                 Path::new(opts.required("out")?),
@@ -95,6 +91,7 @@ fn main() -> Result<()> {
                 } else {
                     linux::Os::Macos
                 },
+                flowseal_source(&opts)?,
             )
         }
         "bundle" => {
@@ -112,19 +109,20 @@ fn main() -> Result<()> {
             )
             .map(drop)
         }
-        "bundle-linux" => {
+        "bundle-linux" | "bundle-macos" => {
             opts.only(&["root", "version", "flowseal", "out"])?;
             let root = opts.root()?;
+            let platform = command.trim_start_matches("bundle-");
             let out = opts
                 .get("out")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| root.join("work/bundle-linux"));
+                .unwrap_or_else(|| root.join(format!("work/bundle-{platform}")));
             release::platform_bundle(
                 &root,
                 opts.required("version")?,
                 opts.required("flowseal")?,
                 &out,
-                "linux",
+                platform,
             )
             .map(drop)
         }
@@ -187,6 +185,15 @@ fn main() -> Result<()> {
             )
         }
         _ => bail!("{USAGE}"),
+    }
+}
+
+/// A Flowseal release other than the pinned one: its URL and SHA-256.
+fn flowseal_source(opts: &Options) -> Result<Option<(&str, &str)>> {
+    match (opts.get("flowseal-url"), opts.get("flowseal-sha256")) {
+        (Some(url), Some(sha)) => Ok(Some((url, sha))),
+        (None, None) => Ok(None),
+        _ => bail!("--flowseal-url and --flowseal-sha256 go together"),
     }
 }
 

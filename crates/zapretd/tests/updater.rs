@@ -171,6 +171,7 @@ fn good(version: &str) -> Vec<(&'static str, Vec<u8>)> {
 
 struct Fixture {
     dir: tempfile::TempDir,
+    platform: &'static str,
     controller: Arc<Mutex<Controller<TestEngine>>>,
     operations: Arc<OperationManager>,
     fetch: Arc<FakeFetch>,
@@ -181,8 +182,11 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::on("windows").await
+    }
+    async fn on(platform: &'static str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let installed = dir.path().join("install/windows");
+        let installed = dir.path().join("install").join(platform);
         std::fs::create_dir_all(&installed).unwrap();
         std::fs::write(installed.join("strategies.json"), catalog(&["alt"])).unwrap();
         let data = dir.path().join("data");
@@ -199,7 +203,7 @@ impl Fixture {
         let updater = Arc::new(Updater::new(
             controller.clone(),
             operations.clone(),
-            Fixture::store_in(dir.path()),
+            Fixture::store_in(dir.path(), platform),
             SharedFetch(fetch.clone()),
             probes.clone(),
             *SigningKey::from_bytes(&TEST_ONLY_SEED)
@@ -209,6 +213,7 @@ impl Fixture {
         ));
         Self {
             dir,
+            platform,
             controller,
             operations,
             fetch,
@@ -217,21 +222,26 @@ impl Fixture {
             updater,
         }
     }
-    fn store_in(dir: &Path) -> Store {
-        Store::new(dir.join("install/bundles"), dir.join("install/windows"))
+    fn store_in(dir: &Path, platform: &'static str) -> Store {
+        Store::new(
+            dir.join("install/bundles"),
+            dir.join("install").join(platform),
+            platform,
+        )
     }
     fn store(&self) -> Store {
-        Fixture::store_in(self.dir.path())
+        Fixture::store_in(self.dir.path(), self.platform)
     }
     fn installed(&self) -> PathBuf {
-        self.dir.path().join("install/windows")
+        self.dir.path().join("install").join(self.platform)
     }
     fn bundles(&self) -> PathBuf {
         self.dir.path().join("install/bundles")
     }
     fn publish(&self, version: &str, files: &[(&str, Vec<u8>)]) {
         let (envelope, archive) = build(version, files, &SigningKey::from_bytes(&TEST_ONLY_SEED));
-        self.fetch.put("manifest.json", envelope);
+        self.fetch
+            .put(&zapretd::updater::manifest_name(self.platform), envelope);
         self.fetch.put(&format!("bundle-{version}.tar.gz"), archive);
     }
     fn probes(&self, rounds: &[usize]) {
@@ -513,4 +523,39 @@ fn updater_loop_can_run_on_the_service_runtime() {
         .unwrap();
     let f = rt.block_on(Fixture::new());
     assert_send(f.updater.clone().run());
+}
+
+#[tokio::test]
+async fn linux_and_macos_read_their_own_manifest() {
+    for platform in ["linux", "macos"] {
+        let f = Fixture::on(platform).await;
+        let files = vec![
+            (
+                if platform == "linux" {
+                    "linux/strategies.json"
+                } else {
+                    "macos/strategies.json"
+                },
+                catalog(&["general", "alt"]),
+            ),
+            ("licenses/Flowseal-MIT.txt", b"MIT".to_vec()),
+        ];
+        // A Windows bundle next to it is never picked up.
+        let (windows, _) = build(
+            "2026.12.09.1300",
+            &good("2026.12.09.1300"),
+            &SigningKey::from_bytes(&TEST_ONLY_SEED),
+        );
+        f.fetch.put("manifest.json", windows);
+        f.publish("2026.12.09.1200", &files);
+        f.probes(&[2, 2]);
+        assert_eq!(
+            f.updater.check().await.unwrap(),
+            Outcome::Updated("2026.12.09.1200".into())
+        );
+        assert_eq!(
+            f.root().await,
+            f.bundles().join("2026.12.09.1200").join(platform)
+        );
+    }
 }

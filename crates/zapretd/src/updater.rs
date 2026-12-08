@@ -1,9 +1,12 @@
 //! Signed strategy bundle updates, installed automatically and silently
 //! (owner's decision, 14.11.2026); worse checks after the switch roll back.
 //!
-//! Bundles live next to the service executable (`<install>/bundles`), which only
-//! administrators can write. `%ProgramData%` is not used for them: standard users
-//! may add files to its subfolders, and winws loads DLLs from its own folder.
+//! On Windows bundles live next to the service executable (`<install>/bundles`),
+//! which only administrators can write. `%ProgramData%` is not used for them:
+//! standard users may add files to its subfolders, and winws loads DLLs from its
+//! own folder. Linux and macOS keep them in a folder only root can write but the
+//! engine, which drops root, can read (see [`zapret_core::UNIX_BUNDLES`]). Each
+//! platform has its own signed manifest in the same release.
 //! User domains stay in service data and are never touched by an update.
 use crate::{engine::Engine, operation::OperationManager, selector::Probes, service::Controller};
 use anyhow::{Context, Result, bail};
@@ -32,7 +35,15 @@ pub const DEFAULT_SOURCES: [&str; 3] = [
     "https://raw.githubusercontent.com/mournami/iolit/mirror-bundle2/",
     "https://cdn.jsdelivr.net/gh/mournami/iolit@mirror-bundle2/",
 ];
-pub const MANIFEST_NAME: &str = "manifest.json";
+/// The signed manifest of `platform`'s bundle: Windows keeps the name older
+/// copies read.
+pub fn manifest_name(platform: &str) -> String {
+    if platform == "windows" {
+        "manifest.json".into()
+    } else {
+        format!("manifest-{platform}.json")
+    }
+}
 const STATE_FILE: &str = "state.json";
 const MAX_MANIFEST: usize = 1 << 20;
 const MAX_ARCHIVE: usize = 64 << 20;
@@ -101,12 +112,19 @@ impl State {
 pub struct Store {
     dir: PathBuf,
     installed: PathBuf,
+    platform: &'static str,
 }
 
 impl Store {
-    /// `dir` holds downloaded bundles; `installed` is the installer's `windows` folder.
-    pub fn new(dir: PathBuf, installed: PathBuf) -> Self {
-        Self { dir, installed }
+    /// `dir` holds downloaded bundles; `installed` is the strategies folder the
+    /// program came with; `platform` names the bundle's top folder
+    /// (`windows`, `linux`, `macos`).
+    pub fn new(dir: PathBuf, installed: PathBuf, platform: &'static str) -> Self {
+        Self {
+            dir,
+            installed,
+            platform,
+        }
     }
     pub fn state(&self) -> State {
         fs::read(self.dir.join(STATE_FILE))
@@ -128,7 +146,7 @@ impl Store {
         self.dir.join(format!("{version}.manifest.json"))
     }
     pub fn root_of(&self, version: &str) -> PathBuf {
-        self.bundle_dir(version).join("windows")
+        self.bundle_dir(version).join(self.platform)
     }
     /// Re-check an unpacked bundle against its stored signed manifest.
     fn verify_unpacked(&self, version: &str, key: &[u8; 32]) -> Result<Manifest> {
@@ -349,7 +367,10 @@ impl<E: Engine, F: Fetch, P: Probes> Updater<E, F, P> {
             let attempt = async {
                 let bytes = self
                     .fetch
-                    .get(&format!("{source}{MANIFEST_NAME}"), MAX_MANIFEST)
+                    .get(
+                        &format!("{source}{}", manifest_name(self.store.platform)),
+                        MAX_MANIFEST,
+                    )
                     .await?;
                 let envelope: SignedManifest = serde_json::from_slice(&bytes)?;
                 let manifest = bundle::verify_signature(&envelope, &self.key)?;
