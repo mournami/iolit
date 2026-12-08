@@ -444,7 +444,11 @@ impl Screen<'_> {
             String::new(),
         ];
         let Some(enabled) = snapshot.auto_switch else {
-            out.extend(self.text(Role::Dim, 2, "Пока есть только на Linux и роутерах."));
+            out.extend(self.text(
+                Role::Dim,
+                2,
+                "В этом наборе стратегий его нет: нужен свежий набор Flowseal 2.0.",
+            ));
             out.push(String::new());
             return out;
         };
