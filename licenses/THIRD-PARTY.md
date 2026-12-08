@@ -25,6 +25,9 @@ Flowseal 2.0 runs zapret2 (`winws2.exe`) with Lua scripts instead of zapret
 The Linux runtime also ships `lua/zapret-auto.lua` from that release,
 unmodified (`resources/zapret2/`, SHA256 in the lockfile), for automatic
 switching.
+The macOS build of `nfqws2` is that release with our patch
+`engines/nfqws2-macos/macos.patch` (pf/pflog and BPF interception; design
+after naladwepo/zapret-for-mac, MIT) and LuaJIT linked statically.
 
 - zapret2 by bol-van, https://github.com/bol-van/zapret2, MIT, copyright
   2016-2026 bol-van: `zapret2-MIT.txt` (from `docs/LICENSE.txt` at v1.0.7,

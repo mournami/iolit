@@ -1,0 +1,546 @@
+diff --color -ruN pa/nfq2/darkmagic.c pb/nfq2/darkmagic.c
+--- a/nfq2/darkmagic.c
++++ b/nfq2/darkmagic.c
+@@ -1,3 +1,6 @@
++#ifdef __APPLE__
++#include "macos.h"
++#endif
+ #define _GNU_SOURCE
+ 
+ #include <stdio.h>
+@@ -1974,8 +1977,19 @@
+ 	rawsend_clean_sock(sock);
+ 	return -1;
+ }
++#ifdef __APPLE__
++// macOS sends through BPF below pf, see macos.c.
+ bool rawsend_preinit(bool bind_fix4, bool bind_fix6)
+ {
++	return true;
++}
++bool rawsend(const struct sockaddr* dst,uint32_t fwmark,const char *ifout,const void *data,size_t len)
++{
++	return mac_send(data, len);
++}
++#else
++bool rawsend_preinit(bool bind_fix4, bool bind_fix6)
++{
+ 	b_bind_fix4 = bind_fix4;
+ 	b_bind_fix6 = bind_fix6;
+ 	// allow ipv6 disabled systems
+@@ -2040,6 +2054,7 @@
+ 	return true;
+ #endif
+ }
++#endif // __APPLE__
+ 
+ #endif // not CYGWIN
+ 
+diff --color -ruN pa/nfq2/lua.c pb/nfq2/lua.c
+--- a/nfq2/lua.c
++++ b/nfq2/lua.c
+@@ -6,6 +6,9 @@
+ #include <net/if.h>
+ #include <errno.h>
+ #include <sys/ioctl.h>
++#ifdef __APPLE__
++#include <pthread.h>
++#endif
+ 
+ #ifdef __ANDROID__
+ #include "andr/ifaddrs.h"
+@@ -796,6 +799,12 @@
+ 	lua_pushinteger(L, syscall(SYS_gettid));
+ #elif defined(__CYGWIN__)
+ 	lua_pushinteger(L, GetCurrentThreadId());
++#elif defined(__APPLE__)
++	uint64_t tid;
++	if (pthread_threadid_np(NULL, &tid))
++		lua_pushnil(L);
++	else
++		lua_pushinteger(L, (lua_Integer)tid);
+ #else
+ 	// unsupported OS ?
+ 	lua_pushnil(L);
+diff --color -ruN pa/nfq2/macos.c pb/nfq2/macos.c
+--- a/nfq2/macos.c
++++ b/nfq2/macos.c
+@@ -0,0 +1,302 @@
++// Packet interception on macOS, which has no divert sockets.
++//
++// pf blocks the outgoing packets of the strategy's ports and logs them to a
++// pflog interface. nfqws2 reads them there through BPF and sends what it lets
++// through, and its own packets, as Ethernet frames through BPF on the uplink,
++// below pf, so nothing comes back to it. Incoming packets are only observed
++// through a read-only BPF tap: they reach the application whatever the
++// verdict. The design follows naladwepo/zapret-for-mac (MIT).
++//
++// The pf rules are not set here; the service loads them.
++#ifdef __APPLE__
++
++#include "macos.h"
++#include "checksum.h"
++#include "helpers.h"
++#include "params.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <ifaddrs.h>
++#include <net/bpf.h>
++#include <net/if.h>
++#include <net/if_dl.h>
++#include <netinet/in.h>
++#include <netinet/ip.h>
++#include <netinet/ip6.h>
++#include <netinet/tcp.h>
++#include <netinet/udp.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++#define DLT_PFLOG_ 117
++#define BPF_BUFLEN (512 * 1024)
++
++static int fd_pflog = -1, fd_tap = -1, fd_out = -1;
++static uint8_t mac_src[6], mac_gw[6];
++static int uplink_mtu = 1500;
++static char uplink[IFNAMSIZ];
++
++static int bpf_open(const char *ifname, unsigned dlt, bool see_sent)
++{
++	char dev[16];
++	int fd = -1;
++	for (int i = 0; i < 256 && fd < 0; i++)
++	{
++		snprintf(dev, sizeof(dev), "/dev/bpf%d", i);
++		fd = open(dev, O_RDWR);
++		if (fd < 0 && errno != EBUSY) break;
++	}
++	if (fd < 0)
++	{
++		DLOG_PERROR("macos: open /dev/bpf");
++		return -1;
++	}
++	u_int len = BPF_BUFLEN, one = 1, seesent = see_sent;
++	struct ifreq ifr;
++	memset(&ifr, 0, sizeof(ifr));
++	strlcpy(ifr.ifr_name, ifname, sizeof(ifr.ifr_name));
++	if (ioctl(fd, BIOCSBLEN, &len) < 0 || ioctl(fd, BIOCSETIF, &ifr) < 0 ||
++	    (dlt && ioctl(fd, BIOCSDLT, &dlt) < 0) || ioctl(fd, BIOCIMMEDIATE, &one) < 0 ||
++	    ioctl(fd, BIOCSSEESENT, &seesent) < 0 || ioctl(fd, BIOCSHDRCMPLT, &one) < 0)
++	{
++		DLOG_PERROR("macos: bpf ioctl");
++		close(fd);
++		return -1;
++	}
++	return fd;
++}
++
++static bool parse_mac(const char *s, uint8_t *mac)
++{
++	unsigned v[6];
++	if (sscanf(s, "%x:%x:%x:%x:%x:%x", v, v + 1, v + 2, v + 3, v + 4, v + 5) != 6) return false;
++	for (int i = 0; i < 6; i++)
++	{
++		if (v[i] > 255) return false;
++		mac[i] = (uint8_t)v[i];
++	}
++	return true;
++}
++
++static bool own_mac(const char *ifname, uint8_t *mac)
++{
++	struct ifaddrs *ifa, *p;
++	bool ok = false;
++	if (getifaddrs(&ifa)) return false;
++	for (p = ifa; p; p = p->ifa_next)
++	{
++		if (p->ifa_addr && p->ifa_addr->sa_family == AF_LINK && !strcmp(p->ifa_name, ifname))
++		{
++			struct sockaddr_dl *sdl = (struct sockaddr_dl *)p->ifa_addr;
++			if (sdl->sdl_alen == 6)
++			{
++				memcpy(mac, LLADDR(sdl), 6);
++				ok = true;
++			}
++		}
++	}
++	freeifaddrs(ifa);
++	return ok;
++}
++
++bool mac_init(void)
++{
++	const char *pflog = getenv("IOLIT_PFLOG"), *up = getenv("IOLIT_UPLINK"), *gw = getenv("IOLIT_GWMAC");
++	if (!pflog || !up || !gw || !parse_mac(gw, mac_gw))
++	{
++		DLOG_ERR("macos: set IOLIT_PFLOG, IOLIT_UPLINK and IOLIT_GWMAC\n");
++		return false;
++	}
++	strlcpy(uplink, up, sizeof(uplink));
++	if (!own_mac(uplink, mac_src))
++	{
++		DLOG_ERR("macos: no link address on %s\n", uplink);
++		return false;
++	}
++	int s = socket(AF_INET, SOCK_DGRAM, 0);
++	struct ifreq ifr;
++	memset(&ifr, 0, sizeof(ifr));
++	strlcpy(ifr.ifr_name, uplink, sizeof(ifr.ifr_name));
++	if (s >= 0 && !ioctl(s, SIOCGIFMTU, &ifr)) uplink_mtu = ifr.ifr_mtu;
++	if (s >= 0) close(s);
++	fd_pflog = bpf_open(pflog, DLT_PFLOG_, true);
++	fd_out = bpf_open(uplink, 0, false);
++	fd_tap = bpf_open(uplink, 0, false);
++	if (fd_pflog < 0 || fd_out < 0 || fd_tap < 0) return false;
++	DLOG_CONDUP("macos: reading %s, sending and observing on %s (mtu %d)\n", pflog, uplink, uplink_mtu);
++	return true;
++}
++
++void mac_cleanup(void)
++{
++	if (fd_pflog >= 0) close(fd_pflog);
++	if (fd_out >= 0) close(fd_out);
++	if (fd_tap >= 0) close(fd_tap);
++	fd_pflog = fd_out = fd_tap = -1;
++}
++
++int mac_fd_out(void) { return fd_pflog; }
++int mac_fd_in(void) { return fd_tap; }
++
++// The IP packets of one BPF read; `ip` points into buf.
++size_t mac_read(int fd, uint8_t *buf, size_t size, struct mac_packet *pkts, size_t max)
++{
++	ssize_t n;
++	size_t count = 0;
++	while ((n = read(fd, buf, size)) < 0 && errno == EINTR);
++	if (n <= 0) return 0;
++	for (ssize_t off = 0; off + (ssize_t)sizeof(struct bpf_hdr) <= n && count < max;)
++	{
++		struct bpf_hdr *bh = (struct bpf_hdr *)(buf + off);
++		uint8_t *frame = buf + off + bh->bh_hdrlen;
++		size_t cap = bh->bh_caplen, ipoff;
++		if (off + bh->bh_hdrlen + cap > (size_t)n) break;
++		if (fd == fd_pflog)
++			// struct pfloghdr starts with its own length, padded to 4 bytes.
++			ipoff = cap ? (size_t)((frame[0] + 3) & ~3) : cap;
++		else
++		{
++			// Ethernet: IPv4 and IPv6 only.
++			uint16_t type = cap >= 14 ? (uint16_t)(frame[12] << 8 | frame[13]) : 0;
++			ipoff = (type == 0x0800 || type == 0x86DD) ? 14 : cap;
++		}
++		if (ipoff < cap)
++		{
++			pkts[count].ip = frame + ipoff;
++			pkts[count].len = cap - ipoff;
++			count++;
++		}
++		off += BPF_WORDALIGN(bh->bh_hdrlen + bh->bh_caplen);
++	}
++	return count;
++}
++
++// pf saw the packet before the network card would have filled in checksums.
++void mac_fix_checksums(uint8_t *ip, size_t len)
++{
++	if (len >= sizeof(struct ip) && ip[0] >> 4 == 4)
++	{
++		struct ip *ip4 = (struct ip *)ip;
++		size_t hl = ip4->ip_hl * 4;
++		if (hl > len || (ntohs(ip4->ip_off) & 0x1FFF)) return;
++		ip4_fix_checksum(ip4);
++		if (ip4->ip_p == IPPROTO_TCP && len >= hl + sizeof(struct tcphdr))
++			tcp4_fix_checksum((struct tcphdr *)(ip + hl), len - hl, &ip4->ip_src, &ip4->ip_dst);
++		else if (ip4->ip_p == IPPROTO_UDP && len >= hl + sizeof(struct udphdr))
++			udp4_fix_checksum((struct udphdr *)(ip + hl), len - hl, &ip4->ip_src, &ip4->ip_dst);
++	}
++	else if (len >= sizeof(struct ip6_hdr) && ip[0] >> 4 == 6)
++	{
++		struct ip6_hdr *ip6 = (struct ip6_hdr *)ip;
++		size_t hl = sizeof(struct ip6_hdr);
++		if (ip6->ip6_nxt == IPPROTO_TCP && len >= hl + sizeof(struct tcphdr))
++			tcp6_fix_checksum((struct tcphdr *)(ip + hl), len - hl, &ip6->ip6_src, &ip6->ip6_dst);
++		else if (ip6->ip6_nxt == IPPROTO_UDP && len >= hl + sizeof(struct udphdr))
++			udp6_fix_checksum((struct udphdr *)(ip + hl), len - hl, &ip6->ip6_src, &ip6->ip6_dst);
++	}
++}
++
++static bool write_frame(const uint8_t *ip, size_t len, uint16_t type)
++{
++	uint8_t frame[14 + 65536];
++	if (len > sizeof(frame) - 14) return false;
++	memcpy(frame, mac_gw, 6);
++	memcpy(frame + 6, mac_src, 6);
++	frame[12] = type >> 8;
++	frame[13] = type & 0xFF;
++	memcpy(frame + 14, ip, len);
++	if (write(fd_out, frame, 14 + len) < 0)
++	{
++		DLOG_PERROR("macos: bpf write");
++		return false;
++	}
++	return true;
++}
++
++// Any other IPv4 packet over the MTU leaves as fragments.
++static bool send_fragments(const uint8_t *ip, size_t len)
++{
++	const struct ip *ip4 = (const struct ip *)ip;
++	size_t hl = ip4->ip_hl * 4, payload = len - hl, step = ((size_t)uplink_mtu - hl) & ~(size_t)7;
++	uint8_t part[65536];
++	for (size_t pos = 0; pos < payload; pos += step)
++	{
++		size_t chunk = payload - pos < step ? payload - pos : step;
++		memcpy(part, ip, hl);
++		memcpy(part + hl, ip + hl + pos, chunk);
++		struct ip *p = (struct ip *)part;
++		uint16_t off = (uint16_t)(ntohs(ip4->ip_off) & ~IP_DF) + (uint16_t)(pos / 8);
++		if (pos + chunk < payload) off |= IP_MF;
++		p->ip_off = htons(off);
++		p->ip_len = htons((uint16_t)(hl + chunk));
++		ip4_fix_checksum(p);
++		if (!write_frame(part, hl + chunk, 0x0800)) return false;
++	}
++	return true;
++}
++
++// pf sees TCP segments before the network card cuts them to the MTU (TSO).
++// Cut them here as the card would: same headers, consecutive sequence numbers,
++// FIN and PSH on the last piece only.
++static bool send_tcp_segments(const uint8_t *ip, size_t len, size_t hl, bool v6)
++{
++	const struct tcphdr *tcp = (const struct tcphdr *)(ip + hl);
++	size_t thl = tcp->th_off * 4, payload, step;
++	uint8_t part[65536];
++	if (thl < sizeof(struct tcphdr) || hl + thl >= len || hl + thl >= (size_t)uplink_mtu) return false;
++	payload = len - hl - thl;
++	step = (size_t)uplink_mtu - hl - thl;
++	for (size_t pos = 0, n = 0; pos < payload; pos += step, n++)
++	{
++		size_t chunk = payload - pos < step ? payload - pos : step;
++		bool last = pos + chunk == payload;
++		memcpy(part, ip, hl + thl);
++		memcpy(part + hl + thl, ip + hl + thl + pos, chunk);
++		struct tcphdr *t = (struct tcphdr *)(part + hl);
++		t->th_seq = htonl(ntohl(tcp->th_seq) + (uint32_t)pos);
++		if (!last) t->th_flags &= (uint8_t)~(TH_FIN | TH_PUSH);
++		if (v6)
++		{
++			struct ip6_hdr *p6 = (struct ip6_hdr *)part;
++			p6->ip6_plen = htons((uint16_t)(thl + chunk));
++			tcp6_fix_checksum(t, thl + chunk, &p6->ip6_src, &p6->ip6_dst);
++		}
++		else
++		{
++			struct ip *p4 = (struct ip *)part;
++			p4->ip_len = htons((uint16_t)(hl + thl + chunk));
++			p4->ip_id = htons((uint16_t)(ntohs(((const struct ip *)ip)->ip_id) + n));
++			ip4_fix_checksum(p4);
++			tcp4_fix_checksum(t, thl + chunk, &p4->ip_src, &p4->ip_dst);
++		}
++		if (!write_frame(part, hl + thl + chunk, v6 ? 0x86DD : 0x0800)) return false;
++	}
++	return true;
++}
++
++bool mac_send(const uint8_t *ip, size_t len)
++{
++	if (!len) return false;
++	bool v6 = ip[0] >> 4 == 6;
++	if (!v6 && ip[0] >> 4 != 4) return false;
++	if (len <= (size_t)uplink_mtu) return write_frame(ip, len, v6 ? 0x86DD : 0x0800);
++	if (v6)
++	{
++		if (len >= sizeof(struct ip6_hdr) + sizeof(struct tcphdr) && ((const struct ip6_hdr *)ip)->ip6_nxt == IPPROTO_TCP)
++			return send_tcp_segments(ip, len, sizeof(struct ip6_hdr), true);
++		DLOG_ERR("macos: dropping an IPv6 packet over the MTU (%zu bytes)\n", len);
++		return false;
++	}
++	if (len < sizeof(struct ip)) return false;
++	const struct ip *ip4 = (const struct ip *)ip;
++	if (ip4->ip_p == IPPROTO_TCP && !(ntohs(ip4->ip_off) & 0x1FFF) && len >= ip4->ip_hl * 4u + sizeof(struct tcphdr))
++		return send_tcp_segments(ip, len, ip4->ip_hl * 4u, false);
++	return send_fragments(ip, len);
++}
++
++#endif
+diff --color -ruN pa/nfq2/macos.h pb/nfq2/macos.h
+--- a/nfq2/macos.h
++++ b/nfq2/macos.h
+@@ -0,0 +1,20 @@
++#pragma once
++#ifdef __APPLE__
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++struct mac_packet
++{
++	uint8_t *ip;
++	size_t len;
++};
++
++bool mac_init(void);
++void mac_cleanup(void);
++int mac_fd_out(void);
++int mac_fd_in(void);
++size_t mac_read(int fd, uint8_t *buf, size_t size, struct mac_packet *pkts, size_t max);
++void mac_fix_checksums(uint8_t *ip, size_t len);
++bool mac_send(const uint8_t *ip, size_t len);
++#endif
+diff --color -ruN pa/nfq2/nfqws.c pb/nfq2/nfqws.c
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -43,6 +43,9 @@
+ #include <systemd/sd-daemon.h>
+ #endif
+ 
++#ifdef __APPLE__
++#include "macos.h"
++#endif
+ #ifdef __linux__
+ #include <sys/ioctl.h>
+ #include <libnetfilter_queue/libnetfilter_queue.h>
+@@ -618,6 +621,120 @@
+ 	return res;
+ }
+ 
++#elif defined(__APPLE__)
++
++// macOS: see macos.c. Outgoing packets come from pf's log and leave through
++// BPF; incoming ones are copies, so their verdict does not matter.
++static int mac_main(void)
++{
++	FILE *Fpid = NULL;
++	int res = 1, fds[2], fdmax, r;
++	unsigned int id = 0;
++	static uint8_t rbuf[512 * 1024] __attribute__((aligned(4)));
++	uint8_t mod[RECONSTRUCT_MAX_SIZE] __attribute__((aligned));
++	struct mac_packet pkts[512];
++	fd_set fdset;
++	struct timeval tv;
++	uint64_t bt, bt_next, dbt;
++
++	if (*params.pidfile && !(Fpid = fopen(params.pidfile, "w")))
++	{
++		DLOG_PERROR("create pidfile");
++		return 1;
++	}
++	if (!mac_init()) goto exiterr;
++	if (!rawsend_preinit(false, false)) goto exiterr;
++	if (params.droproot && !droproot(params.uid, params.user, params.gid, params.gid_count))
++		goto exiterr;
++	print_id();
++	if (params.droproot && !test_list_files())
++		goto exiterr;
++	if (!lua_test_init_script_files())
++		goto exiterr;
++	catch_signals();
++	if (!lua_init())
++		goto exiterr;
++	do_fuzz();
++	if (params.daemon) daemonize();
++	if (!write_pidfile(&Fpid)) goto exiterr;
++
++	fds[0] = mac_fd_out();
++	fds[1] = mac_fd_in();
++	fdmax = (fds[0] > fds[1] ? fds[0] : fds[1]) + 1;
++	for (bt = bt_next = 0;;)
++	{
++		if (bQuit) goto exitok;
++		FD_ZERO(&fdset);
++		FD_SET(fds[0], &fdset);
++		FD_SET(fds[1], &fdset);
++		if (params.timers)
++		{
++			if (!bt_next) bt_next = TimerPoolNext(params.timers, &params.timers_dirty);
++			bt = boottime_ms();
++			dbt = bt_next > bt ? bt_next - bt : 0;
++			tv.tv_sec = (time_t)(dbt / 1000);
++			tv.tv_usec = (suseconds_t)(dbt % 1000 * 1000);
++			r = select(fdmax, &fdset, NULL, NULL, &tv);
++		}
++		else
++			r = select(fdmax, &fdset, NULL, NULL, NULL);
++		if (bQuit) goto exitok;
++		if (r == -1)
++		{
++			if (errno == EINTR) continue;
++			DLOG_PERROR("select");
++			goto exiterr;
++		}
++		ReloadCheck();
++		lua_do_gc();
++		for (int i = 0; i < 2; i++)
++		{
++			if (!FD_ISSET(fds[i], &fdset)) continue;
++			bool outgoing = i == 0;
++			size_t count = mac_read(fds[i], rbuf, sizeof(rbuf), pkts, sizeof(pkts) / sizeof(*pkts));
++			for (size_t k = 0; k < count; k++, id++)
++			{
++				uint32_t mark = 0;
++				size_t modlen = sizeof(mod);
++				uint8_t verdict;
++				if (outgoing) mac_fix_checksums(pkts[k].ip, pkts[k].len);
++				DLOG("\npacket: id=%u len=%zu %s\n", id, pkts[k].len, outgoing ? "out" : "in");
++				verdict = processPacketData(&mark, outgoing ? "" : "uplink", outgoing ? "uplink" : "", pkts[k].ip, pkts[k].len, mod, &modlen);
++				if (!outgoing) continue;
++				switch (verdict & VERDICT_MASK)
++				{
++				case VERDICT_PASS:
++					mac_send(pkts[k].ip, pkts[k].len);
++					break;
++				case VERDICT_MODIFY:
++					DLOG("packet: id=%u send modified len %zu => %zu\n", id, pkts[k].len, modlen);
++					mac_send(mod, modlen);
++					break;
++				default:
++					DLOG("packet: id=%u drop\n", id);
++				}
++			}
++		}
++		if (params.timers)
++		{
++			bt = boottime_ms();
++			if (bt >= bt_next)
++				bt_next = TimerPoolRun(&params.timers, &params.timers_dirty, bt);
++			else if (params.timers_dirty)
++				bt_next = 0;
++		}
++	}
++exitok:
++	DLOG_CONDUP("quit requested\n");
++	res = 0;
++exiterr:
++	if (Fpid) fclose(Fpid);
++	lua_shutdown();
++	rawsend_cleanup();
++	mac_cleanup();
++	return res;
++}
++
+ #elif defined(BSD)
+ 
+ static int dvt_main(void)
+@@ -3194,7 +3311,7 @@
+ 			DLOG_ERR("Need queue number (--qnum)\n");
+ 			exit_clean(1);
+ 		}
+-#elif defined(BSD)
++#elif defined(BSD) && !defined(__APPLE__)
+ 		if (!params.port)
+ 		{
+ 			DLOG_ERR("Need divert port (--port)\n");
+@@ -3393,6 +3510,8 @@
+ 
+ #ifdef __linux__
+ 	result = nfq_main();
++#elif defined(__APPLE__)
++	result = mac_main();
+ #elif defined(BSD)
+ 	result = dvt_main();
+ #elif defined(__CYGWIN__)
