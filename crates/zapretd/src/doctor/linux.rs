@@ -21,9 +21,11 @@ fn queue_busy(text: &str) -> bool {
 
 pub(super) fn checks(root: &Path, mut facts: Facts) -> Vec<DoctorCheck> {
     // nfqws2 (zapret2) for Flowseal 2.x runtimes, nfqws for 1.x.
-    let engine = ["bin/nfqws2", "bin/nfqws"]
+    // The engine comes from the installation even when a downloaded bundle
+    // supplies the strategies.
+    let engine = ["nfqws2", "nfqws"]
         .iter()
-        .map(|e| root.join(e))
+        .filter_map(|e| crate::platform::unix::engine_binary(e).ok())
         .find(|e| e.is_file())
         .unwrap_or_else(|| root.join("bin/nfqws2"));
     facts.engine_files = fs::metadata(&engine)

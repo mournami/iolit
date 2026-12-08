@@ -220,7 +220,7 @@ impl Engine for Nfqws {
             .truncate(true)
             .open(data.join("engine.log"))?;
         let log = Arc::new(Mutex::new(log));
-        let engine = root.join("bin").join(profile.engine());
+        let engine = crate::platform::unix::engine_binary(profile.engine())?;
         let owner = recovery::Owner::new(&engine, data)?;
         let pid_arg = format!("--pidfile={}", owner.pidfile(data).display());
         self.tunnels = crate::vpn::linux_tunnels();

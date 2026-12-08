@@ -291,7 +291,7 @@ impl Engine for Pf {
             self.state.as_ref().map(PfState::text).unwrap_or_default(),
         )?;
         let state = self.state.clone().context("Нет состояния pf")?;
-        let spawned = Command::new(root.join("bin").join(profile.engine()))
+        let spawned = Command::new(crate::platform::unix::engine_binary(profile.engine())?)
             .arg(format!("--pidfile={}", data.join(PIDFILE).display()))
             .args(&profile.arguments)
             .env("IOLIT_PFLOG", &state.pflog)

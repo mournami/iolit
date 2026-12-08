@@ -78,6 +78,13 @@ fn install_dir() -> Result<PathBuf> {
         .context("Нет папки программы")
 }
 
+/// The engine program (`nfqws2`, `nfqws`) of the installed program. A
+/// downloaded strategy bundle brings strategies and Lua scripts only; the
+/// engine always comes from the installation.
+pub(crate) fn engine_binary(name: &str) -> Result<PathBuf> {
+    Ok(install_dir()?.join(RUNTIME).join("bin").join(name))
+}
+
 /// Binds the control socket: folder `root:iolit 0750`, socket `0660`. Without
 /// the group only root may connect.
 fn bind_socket() -> Result<UnixListener> {
