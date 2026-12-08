@@ -24,7 +24,7 @@
     <div class="section-h">
       <div>
         <h3 class="h3" id="sys-title">Система</h3>
-        <p class="sub">{app.service?.platform === 'linux' ? 'Служба, nfqws, nftables, другие программы обхода и DNS' : 'Служба, движок, драйвер WinDivert, другие программы обхода и DNS'}</p>
+        <p class="sub">{app.service?.platform === 'linux' ? 'Служба, nfqws, nftables, другие программы обхода и DNS' : app.service?.platform === 'macos' ? 'Служба, nfqws2, pf, другие программы обхода и DNS' : 'Служба, движок, драйвер WinDivert, другие программы обхода и DNS'}</p>
       </div>
       <button class="btn sm" disabled={!app.installed || app.busy} onclick={app.checkDoctor}>
         <span class="btn-ico" class:spin={app.pending === 'doctor'}><Icon name="refresh" size={16} /></span

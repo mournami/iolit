@@ -31,7 +31,9 @@
         ? 'Настраивается в самом OpenWrt'
         : app.service?.platform === 'linux'
           ? 'Настраивается в подключении или systemd-resolved'
-          : 'Для всей системы есть только в Windows 11'
+          : app.service?.platform === 'macos'
+            ? 'Настраивается в системных настройках, раздел «Сеть»'
+            : 'Для всей системы есть только в Windows 11'
       : dns.enabled
         ? `${dns.provider ?? 'Публичный DNS'} через HTTPS`
         : 'Адреса сайтов отдаёт провайдер',
