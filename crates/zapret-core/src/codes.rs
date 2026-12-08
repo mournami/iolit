@@ -1,10 +1,28 @@
 //! Error codes on their way through anyhow errors. A coded error displays as
 //! `message [CODE]`, so the code survives every layer that only passes text
-//! (the service socket, Tauri, iolitctl, reports); the UI shows it apart.
+//! (the service socket, Tauri, iolitctl, reports); clients show it apart.
 use crate::ErrorCode;
 use std::fmt;
 
 impl ErrorCode {
+    /// Every code, in the order of `docs/ERRORS.md`.
+    pub const ALL: [Self; 14] = [
+        Self::SvcDown,
+        Self::EngineDown,
+        Self::EngineFiles,
+        Self::WdBusy,
+        Self::BypassConflict,
+        Self::DnsBlocked,
+        Self::DnsSecure,
+        Self::NftMissing,
+        Self::NftTable,
+        Self::QueueMissing,
+        Self::QueueBusy,
+        Self::StrategyNone,
+        Self::TgPort,
+        Self::WebToken,
+    ];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SvcDown => "SVC-DOWN",
@@ -152,23 +170,6 @@ mod tests {
         assert_eq!(marked("[не код]"), None);
     }
 
-    const ALL: [ErrorCode; 14] = [
-        ErrorCode::SvcDown,
-        ErrorCode::EngineDown,
-        ErrorCode::EngineFiles,
-        ErrorCode::WdBusy,
-        ErrorCode::BypassConflict,
-        ErrorCode::DnsBlocked,
-        ErrorCode::DnsSecure,
-        ErrorCode::NftMissing,
-        ErrorCode::NftTable,
-        ErrorCode::QueueMissing,
-        ErrorCode::QueueBusy,
-        ErrorCode::StrategyNone,
-        ErrorCode::TgPort,
-        ErrorCode::WebToken,
-    ];
-
     #[test]
     fn every_code_is_explained_in_the_docs() {
         let docs = [
@@ -185,7 +186,7 @@ mod tests {
             ),
         ];
         for (name, text) in docs {
-            for code in ALL {
+            for code in ErrorCode::ALL {
                 assert!(
                     text.contains(&format!("| `{code}` |")),
                     "docs/{name} has no row for {code}"
@@ -196,7 +197,7 @@ mod tests {
 
     #[test]
     fn wire_names_match_the_text_names() {
-        for code in ALL {
+        for code in ErrorCode::ALL {
             assert_eq!(
                 serde_json::to_value(code).unwrap(),
                 serde_json::json!(code.as_str())
