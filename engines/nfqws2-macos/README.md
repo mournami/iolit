@@ -26,7 +26,11 @@ The design follows naladwepo/zapret-for-mac (MIT), kept in `engines/macos`.
 
 - `nfq2/macos.c`, `nfq2/macos.h`: the interception layer above.
 - `nfq2/nfqws.c`: a `mac_main` loop for `__APPLE__` next to the BSD divert one;
-  no `--port` needed there.
+  no `--port` needed there. `--intercept=0` loads the Lua and exits, so
+  `crates/zapretd/tests/nfqws2_engine.rs` can check strategies without root.
+- Not in the patch: the service drops `--lua-desync=wssize_first_retry` on
+  macOS, because its reset is addressed to this computer and everything the
+  engine sends leaves through the uplink.
 - `nfq2/darkmagic.c`: raw sends go through BPF on macOS.
 - `nfq2/lua.c`: `gettid()` for macOS (zapret-lib.lua calls it at start).
 - Build flags only: `st_mtim` is `st_mtimespec` and `getentropy` is declared
