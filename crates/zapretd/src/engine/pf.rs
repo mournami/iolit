@@ -218,6 +218,25 @@ pub struct Pf {
     data: Option<PathBuf>,
     state: Option<PfState>,
     uplink: Option<Uplink>,
+    /// The bypass is meant to be on, but its last start found no network
+    /// (right after boot, or while Wi-Fi was changing).
+    awaiting_network: bool,
+}
+
+/// Whether to start the engine again: another network under a running one, or
+/// a network at last after a start that found none. With no network at all
+/// the engine is left as it is.
+fn restart_needed(
+    running: bool,
+    awaiting: bool,
+    used: Option<&Uplink>,
+    now: Option<&Uplink>,
+) -> bool {
+    match now {
+        Some(now) if running => used != Some(now),
+        Some(_) => awaiting,
+        None => false,
+    }
 }
 
 impl Pf {
@@ -285,7 +304,10 @@ impl Engine for Pf {
         );
         self.stop()?;
         sync_domains(data)?;
-        let uplink = uplink()?;
+        let uplink = uplink().inspect_err(|_| {
+            self.awaiting_network =
+                fs::read_to_string(data.join("enabled")).is_ok_and(|s| s.trim() == "1");
+        })?;
         let log = fs::OpenOptions::new()
             .create(true)
             .write(true)
@@ -355,6 +377,7 @@ impl Engine for Pf {
         }
         self.started = None;
         self.uplink = None;
+        self.awaiting_network = false;
         Ok(())
     }
     fn is_ready(&mut self) -> Result<EngineState> {
@@ -382,7 +405,14 @@ impl Engine for Pf {
     /// Another network (Wi-Fi, cable, router): the rules name the old
     /// interface and nfqws2 sends to the old router.
     fn tunnels_changed(&mut self) -> bool {
-        self.child.is_some() && uplink().ok() != self.uplink
+        let running = self.child.is_some();
+        (running || self.awaiting_network)
+            && restart_needed(
+                running,
+                self.awaiting_network,
+                self.uplink.as_ref(),
+                uplink().ok().as_ref(),
+            )
     }
     fn cleanup(&mut self) -> Result<()> {
         self.stop()
@@ -418,6 +448,24 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn restarts_for_a_new_network_and_waits_for_a_missing_one() {
+        let at = |mac: &str| Uplink {
+            interface: "en0".into(),
+            gateway: "192.168.0.1".into(),
+            mac: mac.into(),
+        };
+        let (home, cafe) = (at("8:a1:b2:c3:d4:e5"), at("0:11:22:33:44:55"));
+        assert!(!restart_needed(true, false, Some(&home), Some(&home)));
+        assert!(restart_needed(true, false, Some(&home), Some(&cafe)));
+        // Between two networks the engine is not torn down for nothing.
+        assert!(!restart_needed(true, false, Some(&home), None));
+        // A start that found no network is tried again once there is one.
+        assert!(!restart_needed(false, true, None, None));
+        assert!(restart_needed(false, true, None, Some(&home)));
+        assert!(!restart_needed(false, false, None, Some(&home)));
     }
 
     #[test]
