@@ -426,14 +426,37 @@ pub async fn thorough(route: &Route) -> Vec<ProbeResult> {
         });
     }
     let route = route.clone();
-    tasks.spawn(async move {
-        let start = Instant::now();
-        let result = within(video_server(&tls, &route)).await;
-        extra("youtube-video", "Видеосервер YouTube", start, result)
-    });
+    tasks.spawn(async move { video_result(&tls, &route).await });
     let mut results = tasks.join_all().await;
     results.sort_by(|a, b| a.id.cmp(&b.id));
     results
+}
+
+/// The check of `thorough` that depends on the YouTube video mode.
+pub const VIDEO_CHECK: &str = "youtube-video";
+
+/// `VIDEO_CHECK` alone, to compare video modes.
+pub async fn video(route: &Route) -> Option<ProbeResult> {
+    let tls = crate::browser_tls::config().ok()?;
+    Some(video_result(&tls, route).await)
+}
+
+async fn video_result(tls: &rustls::ClientConfig, route: &Route) -> ProbeResult {
+    let start = Instant::now();
+    let result = within(video_server(tls, route)).await;
+    extra(VIDEO_CHECK, "Видеосервер YouTube", start, result)
+}
+
+/// The video modes drop the first connection to a server they have not seen
+/// (`wssize_first_retry`), and a browser simply connects again.
+async fn reconnecting<T, F>(mut attempt: impl FnMut() -> F) -> anyhow::Result<T>
+where
+    F: Future<Output = anyhow::Result<T>>,
+{
+    match attempt().await {
+        Ok(value) => Ok(value),
+        Err(_) => attempt().await,
+    }
 }
 
 async fn within(check: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()> {
@@ -458,33 +481,68 @@ async fn parallel(url: &str, tls: &rustls::ClientConfig, route: &Route) -> anyho
 
 /// The checks above never touch the servers that send YouTube video.
 async fn video_server(tls: &rustls::ClientConfig, route: &Route) -> anyhow::Result<()> {
-    let mut client = route.apply(
-        reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(7))
-            .connect_timeout(Duration::from_secs(4))
-            .use_preconfigured_tls(tls.clone()),
-    );
-    if *route != Route::System {
-        let host = "redirector.googlevideo.com";
-        let addresses = direct_addresses(host, 443, route)
-            .await
-            .ok_or_else(|| anyhow::anyhow!("dns error: адрес не найден"))?;
-        client = client.resolve_to_addrs(host, &addresses);
-    }
-    let client = client.build()?;
-    let mapping = client
-        .get(VIDEO_MAPPING)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
-        .await?;
+    let redirector = "redirector.googlevideo.com";
+    let address = one_address(redirector, route).await?;
+    let client = route
+        .apply(
+            reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(7))
+                .connect_timeout(Duration::from_secs(4))
+                .use_preconfigured_tls(tls.clone()),
+        )
+        .resolve_to_addrs(redirector, &[address])
+        .build()?;
+    let mapping = reconnecting(|| async {
+        let answer = client.get(VIDEO_MAPPING).send().await?;
+        Ok(answer.error_for_status()?.text().await?)
+    })
+    .await?;
     // An answer in a new format says nothing about the strategy.
     let Some(host) = video_host(&mapping) else {
         return Ok(());
     };
-    parallel(&format!("https://{host}/generate_204"), tls, route).await
+    let address = one_address(&host, route).await?;
+    let url = format!("https://{host}/generate_204");
+    reconnecting(|| async {
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..CONNECTIONS {
+            let (url, host) = (url.clone(), host.clone());
+            let (tls, route) = (tls.clone(), route.clone());
+            tasks.spawn(
+                async move { fetch(&url, Some((&host, &[address])), Some(&tls), &route).await },
+            );
+        }
+        while let Some(result) = tasks.join_next().await {
+            result??;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// One address of `host` for both attempts of `reconnecting`: the video modes
+/// drop the first connection to every address they have not seen, and a name
+/// with several addresses would give the second attempt another one.
+async fn one_address(host: &str, route: &Route) -> anyhow::Result<SocketAddr> {
+    if *route == Route::System {
+        let found =
+            tokio::time::timeout(Duration::from_secs(4), tokio::net::lookup_host((host, 443)))
+                .await
+                .ok()
+                .and_then(Result::ok);
+        if let Some(mut found) = found.map(|f| f.collect::<Vec<_>>()) {
+            // IPv4 first, as the other checks; IPv6 where there is nothing else.
+            found.sort_by_key(SocketAddr::is_ipv6);
+            if let Some(address) = found.first() {
+                return Ok(*address);
+            }
+        }
+    }
+    direct_addresses(host, 443, route)
+        .await
+        .and_then(|found| found.first().copied())
+        .ok_or_else(|| anyhow::anyhow!("dns error: адрес не найден"))
 }
 
 fn video_host(mapping: &str) -> Option<String> {
@@ -569,6 +627,22 @@ async fn stun_probe(id: &str, name: &str, host: &str, port: u16, route: &Route) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_video_server_gets_a_second_connection() {
+        let calls = std::cell::Cell::new(0);
+        let drop_first = || {
+            calls.set(calls.get() + 1);
+            let n = calls.get();
+            async move {
+                anyhow::ensure!(n > 1, "reset");
+                Ok(n)
+            }
+        };
+        assert_eq!(reconnecting(drop_first).await.unwrap(), 2);
+        let never = reconnecting(|| async { Err::<(), _>(anyhow::anyhow!("blocked")) });
+        assert!(never.await.is_err());
+    }
     use std::io::{Error, ErrorKind};
 
     #[test]
