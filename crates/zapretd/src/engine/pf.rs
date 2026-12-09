@@ -273,11 +273,12 @@ impl Engine for Pf {
         }
         ensure!(strategy.supported, "Стратегия недоступна на macOS");
         let root = root.canonicalize()?;
-        let profile = nfqws::translate(
+        let mut profile = nfqws::translate(
             strategy,
             root.to_str().context("Некорректный путь набора")?,
             ENGINE_DATA,
         )?;
+        nfqws::without_client_reset(&mut profile);
         ensure!(
             profile.zapret2,
             "На macOS работают только стратегии Flowseal 2.0"

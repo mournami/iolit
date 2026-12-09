@@ -164,6 +164,17 @@ pub fn translate(strategy: &Strategy, runtime: &str, data: &str) -> Result<Profi
     Ok(profile)
 }
 
+/// `wssize_first_retry` resets the application's side of a connection with a
+/// packet addressed to this computer. The macOS engine sends every packet out
+/// of the uplink (engines/nfqws2-macos), so that reset never arrives and the
+/// connection hangs. Without the function the first connection to a video
+/// server goes without the window trick, and later ones get it.
+pub fn without_client_reset(profile: &mut Profile) {
+    profile
+        .arguments
+        .retain(|a| a != "--lua-desync=wssize_first_retry");
+}
+
 /// Ports of the profiles that compensate the window (see `Profile::tcp_every`).
 fn every_packet_ports(
     strategy: &Strategy,

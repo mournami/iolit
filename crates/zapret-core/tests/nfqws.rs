@@ -331,6 +331,29 @@ fn window_compensation_queues_every_outgoing_packet_of_its_ports() {
 }
 
 #[test]
+fn macos_leaves_out_the_reset_it_cannot_deliver() {
+    let mut p = nfqws::translate(
+        &strategy(&[
+            "--wf-tcp-out=443",
+            "--lua-desync=wssize_first_retry",
+            "--lua-desync=wssize_compensate",
+            "--lua-desync=wssize:wsize=1:scale=1",
+        ]),
+        "$BUNDLE",
+        "$DATA",
+    )
+    .unwrap();
+    nfqws::without_client_reset(&mut p);
+    assert_eq!(
+        p.arguments,
+        [
+            "--lua-desync=wssize_compensate",
+            "--lua-desync=wssize:wsize=1:scale=1"
+        ]
+    );
+}
+
+#[test]
 fn pf_rules_log_the_uplink_ports_and_skip_the_local_network() {
     let profile = nfqws::translate(
         &strategy(&[
