@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex as SyncMutex},
 };
 use tokio::sync::{Mutex, Notify};
-use zapret_core::{ProbeResult, ServiceStatus, Strategy};
+use zapret_core::{ProbeResult, ServiceStatus, Strategy, probe::VIDEO_CHECK};
 use zapretd::{
     operation::{Mode, OperationManager},
     selector::{self, Backend, Probes},
@@ -21,6 +21,9 @@ struct FakeBackend {
     fail_restore: bool,
     /// Replaces the two plain candidates.
     catalog: Option<Vec<Strategy>>,
+    /// The bundle's video modes, and the one in use.
+    modes: Vec<&'static str>,
+    mode: &'static str,
 }
 impl FakeBackend {
     fn new(running: bool) -> Self {
@@ -31,6 +34,8 @@ impl FakeBackend {
             fail_start: vec![],
             fail_restore: false,
             catalog: None,
+            modes: vec![],
+            mode: "",
         }
     }
 }
@@ -68,6 +73,20 @@ impl Backend for FakeBackend {
             bail!("engine startup failed\nlog tail");
         }
         self.running = true;
+        Ok(())
+    }
+    fn video_modes(&mut self) -> Vec<String> {
+        let mut modes = self.modes.clone();
+        modes.sort_by_key(|m| *m != self.mode);
+        modes.into_iter().map(str::to_owned).collect()
+    }
+    fn use_video_mode(&mut self, id: &str) -> Result<()> {
+        self.mode = self.modes.iter().find(|m| **m == id).expect("known mode");
+        self.events.push(format!("mode:{id}"));
+        Ok(())
+    }
+    fn keep_video_mode(&mut self) -> Result<()> {
+        self.events.push(format!("keep:{}", self.mode));
         Ok(())
     }
     async fn set_strategy(&mut self, id: &str) -> Result<()> {
@@ -671,6 +690,113 @@ async fn first_of_equally_doubtful_strategies_is_started_again() {
     let backend = backend.lock().await;
     assert!(backend.running);
     assert_eq!(backend.active, "candidate-1");
+}
+
+/// Sites open whenever `sites` says so; video only in the listed modes.
+struct VideoProbes {
+    backend: Arc<Mutex<FakeBackend>>,
+    sites_without_bypass: bool,
+    video_modes_that_work: Vec<&'static str>,
+}
+impl VideoProbes {
+    async fn video_ok(&self) -> bool {
+        let backend = self.backend.lock().await;
+        backend.running && self.video_modes_that_work.contains(&backend.mode)
+    }
+}
+impl Probes for VideoProbes {
+    async fn run(&self) -> Vec<ProbeResult> {
+        let ok = self.sites_without_bypass || self.backend.lock().await.running;
+        vec![result("test", ok)]
+    }
+    async fn thorough(&self) -> Vec<ProbeResult> {
+        vec![
+            result(VIDEO_CHECK, self.video_ok().await),
+            result("page", true),
+        ]
+    }
+    async fn video(&self) -> Option<ProbeResult> {
+        Some(result(VIDEO_CHECK, self.video_ok().await))
+    }
+}
+
+async fn video_selection(
+    sites_without_bypass: bool,
+    video_modes_that_work: Vec<&'static str>,
+) -> (Arc<Mutex<FakeBackend>>, Arc<OperationManager>) {
+    let (data, backend, state, _) = setup(false, &[], 0);
+    {
+        let mut backend = backend.lock().await;
+        backend.modes = vec!["first", "second", "disabled"];
+        backend.mode = "first";
+    }
+    let probes = VideoProbes {
+        backend: backend.clone(),
+        sites_without_bypass,
+        video_modes_that_work,
+    };
+    selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap();
+    drop(data);
+    (backend, state)
+}
+
+#[tokio::test]
+async fn video_mode_is_switched_when_the_video_server_fails() {
+    let (backend, state) = video_selection(false, vec!["second"]).await;
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner.as_deref(), Some("candidate-1"));
+    let notice = op.notice.as_ref().unwrap();
+    assert!(notice.contains("переключён на «second»"), "{notice}");
+    assert!(!notice.contains("не прошло"), "{notice}");
+    let backend = backend.lock().await;
+    assert!(backend.running);
+    assert_eq!(backend.mode, "second");
+    assert_eq!(backend.events.last().unwrap(), "keep:second");
+}
+
+#[tokio::test]
+async fn video_mode_stays_when_no_mode_helps() {
+    let (backend, state) = video_selection(false, vec![]).await;
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner.as_deref(), Some("candidate-1"));
+    assert!(op.notice.as_ref().unwrap().contains("не прошло"));
+    let backend = backend.lock().await;
+    assert_eq!(backend.mode, "first");
+    let events = &backend.events;
+    assert!(!events.iter().any(|e| e.starts_with("keep:")), "{events:?}");
+    // The other modes once; later only "disabled", which depends on the strategy.
+    let tried = |mode: &str| events.iter().filter(|e| *e == mode).count();
+    assert_eq!(tried("mode:second"), 1, "{events:?}");
+    assert_eq!(tried("mode:disabled"), 2, "{events:?}");
+}
+
+#[tokio::test]
+async fn blocked_video_alone_is_enough_to_select() {
+    let (backend, state) = video_selection(true, vec!["first"]).await;
+    assert_eq!(
+        state.operation.lock().await.winner.as_deref(),
+        Some("candidate-1")
+    );
+    assert!(backend.lock().await.running);
+}
+
+#[tokio::test]
+async fn bypass_stays_off_when_nothing_helps_the_video() {
+    let (backend, state) = video_selection(true, vec![]).await;
+    let op = state.operation.lock().await;
+    assert_eq!(op.winner, None);
+    assert!(
+        op.notice
+            .as_ref()
+            .unwrap()
+            .contains("видеосервер YouTube не отвечает")
+    );
+    let backend = backend.lock().await;
+    assert!(!backend.running);
+    assert_eq!(backend.active, "original");
+    assert_eq!(backend.mode, "first");
 }
 
 struct VpnProbes;

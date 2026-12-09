@@ -8,7 +8,8 @@ use std::{
 };
 use tokio::{sync::Mutex, time::Duration};
 use zapret_core::{
-    ErrorCode, ProbeResult, ServiceStatus, Strategy, codes::coded, composite, targets::TargetList,
+    ErrorCode, ProbeResult, ServiceStatus, Strategy, codes::coded, composite, probe::VIDEO_CHECK,
+    targets::TargetList, youtube_ws::DISABLED,
 };
 
 /// No new candidate starts after this. One more candidate (engine start up to
@@ -24,6 +25,10 @@ pub const CANDIDATE_DEADLINE: Duration = Duration::from_secs(140);
 /// address) no strategy can fix.
 const DOUBTFUL_LIMIT: usize = 6;
 
+/// No new video mode is tried after this: it costs one engine start and one
+/// check, like a candidate, and the time limit above still has to hold.
+const VIDEO_MODE_DEADLINE: Duration = Duration::from_secs(115);
+
 pub trait Backend: Send {
     fn status(&mut self) -> Result<ServiceStatus>;
     fn strategies(&self) -> Result<Vec<Strategy>>;
@@ -32,6 +37,19 @@ pub trait Backend: Send {
     fn set_strategy(&mut self, id: &str) -> impl Future<Output = Result<()>> + Send;
     /// Store (or remove) the strategy selection assembled from several.
     fn set_composite(&mut self, composite: Option<Strategy>) -> Result<()>;
+    /// YouTube video modes selection may try, the one in use first. Empty
+    /// where the bundle has none.
+    fn video_modes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Use a video mode from the next engine start on, without storing it.
+    fn use_video_mode(&mut self, _id: &str) -> Result<()> {
+        Ok(())
+    }
+    /// Store the video mode in use.
+    fn keep_video_mode(&mut self) -> Result<()> {
+        Ok(())
+    }
     /// Restart the running engine if VPN tunnels came or went since it
     /// started, so it leaves the new ones alone; true if it did.
     fn refresh_tunnels(&mut self) -> impl Future<Output = Result<bool>> + Send {
@@ -45,6 +63,10 @@ pub trait Probes: Send + Sync {
     /// still fail where small requests succeed. Empty means nothing to add.
     fn thorough(&self) -> impl Future<Output = Vec<ProbeResult>> + Send {
         async { Vec::new() }
+    }
+    /// The video check of `thorough` alone.
+    fn video(&self) -> impl Future<Output = Option<ProbeResult>> + Send {
+        async { None }
     }
     /// The VPN that carries the internet connection, if any.
     fn vpn(&self) -> Option<Vpn> {
@@ -65,6 +87,9 @@ impl Probes for NetworkProbes {
     }
     async fn thorough(&self) -> Vec<ProbeResult> {
         zapret_core::probe::thorough(&crate::vpn::route()).await
+    }
+    async fn video(&self) -> Option<ProbeResult> {
+        zapret_core::probe::video(&crate::vpn::route()).await
     }
     fn vpn(&self) -> Option<Vpn> {
         crate::vpn::active()
@@ -116,6 +141,9 @@ struct Doubtful {
     /// Strict checks it passed.
     score: usize,
     failed: Vec<String>,
+    /// The video mode the checks ran in.
+    mode: Option<String>,
+    video_ok: bool,
 }
 
 /// Start `id` and wait until the engine runs; the reason on failure.
@@ -127,6 +155,44 @@ async fn try_start<B: Backend>(backend: &Arc<Mutex<B>>, id: &str) -> Result<()> 
         Ok(()) => wait_ready(backend).await,
         Err(e) => Err(e),
     }
+}
+
+/// The video profile is the same in every strategy, so when the video check
+/// fails another strategy rarely helps and another video mode may. Restarts
+/// `id` in each of `modes` until the check passes and leaves it running so;
+/// otherwise the engine is back in `current`.
+async fn other_video_mode<B: Backend, P: Probes>(
+    state: &OperationManager,
+    backend: &Arc<Mutex<B>>,
+    probes: &P,
+    id: &str,
+    modes: &[String],
+    current: &str,
+    started_at: tokio::time::Instant,
+) -> Result<Option<String>> {
+    let mut changed = false;
+    for mode in modes {
+        if state.cancelled.load(Ordering::Acquire) || started_at.elapsed() >= VIDEO_MODE_DEADLINE {
+            break;
+        }
+        state.operation.lock().await.stage = "Проверяем другой режим видео YouTube".into();
+        // A mode that does not fit this strategy says nothing about the next.
+        if backend.lock().await.use_video_mode(mode).is_err() {
+            continue;
+        }
+        changed = true;
+        if try_start(backend, id).await.is_err() {
+            continue;
+        }
+        if probes.video().await.is_some_and(|r| r.ok) {
+            return Ok(Some(mode.clone()));
+        }
+    }
+    if changed {
+        backend.lock().await.use_video_mode(current)?;
+        try_start(backend, id).await?;
+    }
+    Ok(None)
 }
 
 fn first_line(e: &anyhow::Error) -> String {
@@ -176,6 +242,9 @@ pub async fn auto_select<B: Backend, P: Probes>(
     if candidates.is_empty() {
         anyhow::bail!("Нет совместимых стратегий");
     }
+    let video_modes = backend.lock().await.video_modes();
+    // The mode in use now: restored unless selection settles on another.
+    let video_mode = video_modes.first().cloned();
     let recovery_path = state.recovery_path.clone();
     tokio::fs::write(&recovery_path, serde_json::to_vec(&original)?).await?;
     state.operation.lock().await.total = candidates.len();
@@ -227,7 +296,12 @@ pub async fn auto_select<B: Backend, P: Probes>(
             .map(|r| r.id.clone())
             .collect();
         state.operation.lock().await.results = baseline;
-        if needed.is_empty() {
+        // The sites open without bypass, but the video servers may not.
+        let video_only = needed.is_empty()
+            && focus.is_none()
+            && video_modes.len() > 1
+            && probes.video().await.is_some_and(|r| !r.ok);
+        if needed.is_empty() && !video_only {
             state.operation.lock().await.notice = Some(if focus.is_some() {
                 "Сейчас всё работает, текущая стратегия оставлена.".into()
             } else {
@@ -240,6 +314,9 @@ pub async fn auto_select<B: Backend, P: Probes>(
         // First candidate that made each needed check pass.
         let mut winners: BTreeMap<String, String> = BTreeMap::new();
         let mut doubtful: Vec<Doubtful> = Vec::new();
+        // Every video mode but the one in use; after one full pass only
+        // "disabled" depends on the strategy.
+        let mut other_modes: Vec<String> = video_modes.iter().skip(1).cloned().collect();
         for (index, s) in candidates.iter().enumerate() {
             if state.cancelled.load(Ordering::Acquire) {
                 return Ok(None);
@@ -274,7 +351,23 @@ pub async fn auto_select<B: Backend, P: Probes>(
                 if all {
                     state.operation.lock().await.stage =
                         format!("Проверяем {} как в браузере", s.name);
-                    let strict = probes.thorough().await;
+                    let mut strict = probes.thorough().await;
+                    let video = strict.iter().position(|r| r.id == VIDEO_CHECK);
+                    let mut mode = video_mode.clone();
+                    if let (Some(at), Some(current)) = (video, &video_mode)
+                        && !strict[at].ok
+                    {
+                        let found = other_video_mode(
+                            state, backend, probes, &s.id, &other_modes, current, started_at,
+                        )
+                        .await?;
+                        other_modes.retain(|m| m == DISABLED);
+                        if let Some(found) = found {
+                            strict[at].ok = true;
+                            mode = Some(found);
+                        }
+                    }
+                    let video_ok = video.is_none_or(|at| strict[at].ok);
                     let failed: Vec<String> = strict
                         .iter()
                         .filter(|r| !r.ok)
@@ -289,7 +382,15 @@ pub async fn auto_select<B: Backend, P: Probes>(
                         results: confirmation,
                         score: strict.len() - failed.len(),
                         failed,
+                        mode: mode.clone(),
+                        video_ok,
                     });
+                    // The next candidate starts in the user's mode again.
+                    if mode != video_mode
+                        && let Some(current) = &video_mode
+                    {
+                        backend.lock().await.use_video_mode(current)?;
+                    }
                     if doubtful.len() == DOUBTFUL_LIMIT {
                         break;
                     }
@@ -317,11 +418,25 @@ pub async fn auto_select<B: Backend, P: Probes>(
         if state.cancelled.load(Ordering::Acquire) {
             return Ok(None);
         }
+        // Turning the bypass on only helps the video if the video passed.
+        if video_only {
+            doubtful.retain(|d| d.video_ok);
+            if doubtful.is_empty() {
+                state.operation.lock().await.notice = Some(
+                    "Сайты открываются и без обхода, а видеосервер YouTube не отвечает ни с одной из проверенных настроек. Исходная настройка сохранена."
+                        .into(),
+                );
+                return Ok(None);
+            }
+        }
         // Nothing passed the strict checks: the one that passed the most of
         // them, the first among equals.
         let top = doubtful.iter().map(|d| d.score).max();
         if let Some(best) = doubtful.into_iter().find(|d| Some(d.score) == top) {
             state.operation.lock().await.stage = format!("Включаем {}", best.name);
+            if let Some(mode) = &best.mode {
+                backend.lock().await.use_video_mode(mode)?;
+            }
             if let Err(e) = try_start(backend, &best.id).await {
                 skipped.push(format!("{} ({})", best.name, first_line(&e)));
                 return Ok(None);
@@ -399,6 +514,14 @@ pub async fn auto_select<B: Backend, P: Probes>(
                 return Ok(None);
             }
         }
+        if let Some(current) = &video_mode
+            && probes.video().await.is_some_and(|r| !r.ok)
+        {
+            other_video_mode(
+                state, backend, probes, &tested, &other_modes, current, started_at,
+            )
+            .await?;
+        }
         unhelped = needed
             .difference(&reachable)
             .map(|c| names.get(c).cloned().unwrap_or_else(|| c.clone()))
@@ -422,6 +545,20 @@ pub async fn auto_select<B: Backend, P: Probes>(
             }
             let mut notes = vec![took];
             notes.extend(limit.clone());
+            let chosen_mode = backend.lock().await.video_modes().first().cloned();
+            if chosen_mode != video_mode
+                && let Some(mode) = chosen_mode
+            {
+                backend.lock().await.keep_video_mode()?;
+                let mode = if mode == DISABLED {
+                    "Выключен"
+                } else {
+                    mode.as_str()
+                };
+                notes.push(format!(
+                    "Режим видео YouTube переключён на «{mode}»: в прежнем видеосервер не отвечал."
+                ));
+            }
             if let Some(vpn) = &vpn {
                 notes.push(format!(
                     "Проверки шли мимо VPN ({}), напрямую через сетевой адаптер.",
@@ -456,6 +593,9 @@ pub async fn auto_select<B: Backend, P: Probes>(
         other => {
             let restored = async {
                 backend.lock().await.set_composite(previous_composite)?;
+                if let Some(mode) = &video_mode {
+                    backend.lock().await.use_video_mode(mode)?;
+                }
                 restore_service(backend, &original).await
             }
             .await;

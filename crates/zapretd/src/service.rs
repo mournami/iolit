@@ -301,6 +301,9 @@ impl<E: Engine> Controller<E> {
             let _ = self.start().await;
             return Err(e);
         }
+        self.store_youtube_choice()
+    }
+    fn store_youtube_choice(&self) -> Result<()> {
         let file = self.data.join(YOUTUBE_WS);
         match &self.youtube_choice {
             Some(id) => std::fs::write(file, id)?,
@@ -446,6 +449,35 @@ impl<E: Engine> Backend for Controller<E> {
     }
     fn set_composite(&mut self, composite: Option<Strategy>) -> Result<()> {
         Controller::set_composite(self, composite)
+    }
+    /// The one in use, the bundle's default, the others; "disabled" last,
+    /// since it hands video to the strategy's own profile.
+    fn video_modes(&mut self) -> Vec<String> {
+        let Some(status) = self.youtube_status() else {
+            return Vec::new();
+        };
+        let mut modes = vec![status.mode, status.default];
+        modes.extend(status.modes);
+        let in_use = modes[0].clone();
+        modes[1..].sort_by_key(|m| m == youtube_ws::DISABLED);
+        let mut seen = std::collections::HashSet::from([in_use]);
+        let rest: Vec<String> = modes
+            .drain(1..)
+            .filter(|m| seen.insert(m.clone()))
+            .collect();
+        modes.extend(rest);
+        modes
+    }
+    fn use_video_mode(&mut self, id: &str) -> Result<()> {
+        let modes = self.youtube.as_ref().context("Нет режимов видео YouTube")?;
+        if modes.get(id).is_none() {
+            bail!("Неизвестный режим видео YouTube");
+        }
+        self.youtube_choice = (id != modes.default).then(|| id.to_owned());
+        Ok(())
+    }
+    fn keep_video_mode(&mut self) -> Result<()> {
+        self.store_youtube_choice()
     }
     async fn refresh_tunnels(&mut self) -> Result<bool> {
         if !self.engine.tunnels_changed() {
