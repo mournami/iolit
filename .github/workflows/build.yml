@@ -208,6 +208,12 @@ jobs:
           test ! -e /run/iolit/iolit.sock
           cat /tmp/zapretd.log
       - run: sudo sh scripts/check_linux_engine.sh /opt/iolit
+      - name: Load every strategy and video mode into the engine
+        # The engine opens a raw socket even with --intercept=0.
+        env:
+          IOLIT_NFQWS2_RUNTIME: /opt/iolit/runtime/linux
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+        run: cargo test -p zapretd --locked --test nfqws2_engine -- --ignored --nocapture
       - name: Verify native systemd installation, upgrade, rollback and removal
         run: |
           sudo rm -rf /opt/iolit /var/lib/iolit
@@ -329,10 +335,15 @@ jobs:
       - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
       - name: Build the macOS archive and app
         run: sh scripts/build_macos.sh --gui
+      - name: Load every strategy and video mode into the engine
+        run: |
+          set -eu
+          tar -xzf outputs/iolit-macos-arm64-development.tar.gz -C "$RUNNER_TEMP"
+          IOLIT_NFQWS2_RUNTIME="$RUNNER_TEMP/iolit/runtime/macos" \
+            cargo test -p zapretd --locked --test nfqws2_engine -- --ignored --nocapture
       - name: Install, run and remove the service
         run: |
           set -eux
-          tar -xzf outputs/iolit-macos-arm64-development.tar.gz -C "$RUNNER_TEMP"
           # Should the engine stop forwarding, the runner keeps its network.
           (sleep 120; sudo pfctl -a com.apple/iolit -F all) &
           sudo sh "$RUNNER_TEMP/iolit/install.sh"
@@ -345,6 +356,17 @@ jobs:
           "$ctl" --json status | jq -e '.data.service.running'
           sudo pfctl -a com.apple/iolit -s rules | grep -q 'log (all, to pflog'
           curl -fsS -o /dev/null --max-time 20 https://example.com
+          # Real traffic the strategy changes, in every YouTube video mode.
+          for mode in ws-disorder ws-fake ws-disorder2 disabled; do
+            "$ctl" youtube "$mode"
+            sleep 2
+            curl -fsS -o /dev/null --max-time 20 https://www.youtube.com/
+            curl -fsS -o /dev/null --max-time 20 https://discord.com/api/v10/gateway
+            curl -fsS -o /dev/null --max-time 20 --retry 3 --retry-all-errors \
+              "https://redirector.googlevideo.com/report_mapping?di=no"
+            curl -fsS -o /dev/null --max-time 30 "https://speed.cloudflare.com/__down?bytes=5000000"
+          done
+          "$ctl" youtube ws-disorder
           # The installer replaces a running installation and keeps the state.
           sudo sh "$RUNNER_TEMP/iolit/install.sh"
           sleep 3

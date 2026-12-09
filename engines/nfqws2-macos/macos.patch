@@ -405,7 +405,7 @@ diff --color -ruN pa/nfq2/nfqws.c pb/nfq2/nfqws.c
  #ifdef __linux__
  #include <sys/ioctl.h>
  #include <libnetfilter_queue/libnetfilter_queue.h>
-@@ -618,6 +621,120 @@
+@@ -618,6 +621,125 @@
  	return res;
  }
  
@@ -430,8 +430,7 @@ diff --color -ruN pa/nfq2/nfqws.c pb/nfq2/nfqws.c
 +		DLOG_PERROR("create pidfile");
 +		return 1;
 +	}
-+	if (!mac_init()) goto exiterr;
-+	if (!rawsend_preinit(false, false)) goto exiterr;
++	if (params.intercept && (!mac_init() || !rawsend_preinit(false, false))) goto exiterr;
 +	if (params.droproot && !droproot(params.uid, params.user, params.gid, params.gid_count))
 +		goto exiterr;
 +	print_id();
@@ -443,6 +442,12 @@ diff --color -ruN pa/nfq2/nfqws.c pb/nfq2/nfqws.c
 +	if (!lua_init())
 +		goto exiterr;
 +	do_fuzz();
++	// --intercept=0 loads the Lua and exits, as on the other systems.
++	if (!params.intercept)
++	{
++		NoInterceptLoop();
++		goto exitok;
++	}
 +	if (params.daemon) daemonize();
 +	if (!write_pidfile(&Fpid)) goto exiterr;
 +
@@ -526,7 +531,7 @@ diff --color -ruN pa/nfq2/nfqws.c pb/nfq2/nfqws.c
  #elif defined(BSD)
  
  static int dvt_main(void)
-@@ -3194,7 +3311,7 @@
+@@ -3194,7 +3316,7 @@
  			DLOG_ERR("Need queue number (--qnum)\n");
  			exit_clean(1);
  		}
@@ -535,7 +540,7 @@ diff --color -ruN pa/nfq2/nfqws.c pb/nfq2/nfqws.c
  		if (!params.port)
  		{
  			DLOG_ERR("Need divert port (--port)\n");
-@@ -3393,6 +3510,8 @@
+@@ -3393,6 +3515,8 @@
  
  #ifdef __linux__
  	result = nfq_main();
