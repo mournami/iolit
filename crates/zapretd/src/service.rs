@@ -614,9 +614,12 @@ impl<E: Engine + 'static> Daemon<E> {
                     DaemonCommand::Diagnose => Mode::Diagnose,
                     DaemonCommand::SelectStrategy => Mode::Select,
                     _ => {
-                        let broken = self.operations.health.lock().await.broken.clone();
+                        let mut broken = self.operations.health.lock().await.broken.clone();
+                        // The background check runs every ten minutes and may
+                        // not have seen what the user sees: check everything.
                         if broken.is_empty() {
-                            bail!("Фоновая проверка не нашла сломавшихся сервисов");
+                            let targets = &self.controller.lock().await.targets;
+                            broken = targets.targets.iter().map(|t| t.id.clone()).collect();
                         }
                         Mode::Repair(broken.into_iter().collect())
                     }
