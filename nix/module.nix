@@ -47,6 +47,9 @@ in
         RuntimeDirectoryMode = "0750";
         StateDirectory = "iolit";
         StateDirectoryMode = "0700";
+        # Downloaded strategy bundles; ProtectSystem makes the rest read-only.
+        CacheDirectory = "iolit";
+        CacheDirectoryMode = "0755";
         CapabilityBoundingSet = "CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_SYS_PTRACE";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
