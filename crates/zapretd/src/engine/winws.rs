@@ -122,6 +122,7 @@ impl Engine for Winws {
         if !list.exists() {
             std::fs::write(&list, b"")?;
         }
+        driver::enable_own()?;
         let log = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
@@ -184,6 +185,101 @@ impl Engine for Winws {
 impl Drop for Winws {
     fn drop(&mut self) {
         let _ = self.cleanup();
+    }
+}
+
+/// A WinDivert driver service whose start type was set to "Disabled" (by a
+/// cleaner or another zapret's removal script) makes every winws start fail
+/// with ERROR_SERVICE_DISABLED. Ours is switched back to start on demand, as
+/// WinDivert registers it; another program's is left alone and named.
+mod driver {
+    use anyhow::Result;
+    use std::path::{Path, PathBuf};
+    use windows_service::{
+        service::{ServiceAccess, ServiceStartType},
+        service_manager::{ServiceManager, ServiceManagerAccess},
+    };
+    use windows_sys::Win32::System::Services::{
+        ChangeServiceConfigW, SERVICE_DEMAND_START, SERVICE_NO_CHANGE,
+    };
+    use zapret_core::{
+        ErrorCode,
+        codes::coded,
+        doctor::{DRIVER_SERVICES, path_inside},
+    };
+
+    /// The folder the service runs from: every bundle's driver lies inside.
+    fn install_dir() -> Option<PathBuf> {
+        std::env::current_exe()
+            .ok()?
+            .parent()
+            .map(Path::to_path_buf)
+    }
+
+    pub fn enable_own() -> Result<()> {
+        let Ok(manager) =
+            ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        else {
+            return Ok(());
+        };
+        let install = install_dir();
+        for name in DRIVER_SERVICES {
+            let Ok(driver) = manager.open_service(
+                name,
+                ServiceAccess::QUERY_CONFIG | ServiceAccess::CHANGE_CONFIG,
+            ) else {
+                continue;
+            };
+            let Ok(config) = driver.query_config() else {
+                continue;
+            };
+            if config.start_type != ServiceStartType::Disabled {
+                continue;
+            }
+            let image = config.executable_path.to_string_lossy();
+            if !install
+                .as_deref()
+                .is_some_and(|dir| path_inside(&image, dir))
+            {
+                return Err(coded(
+                    ErrorCode::WdDisabled,
+                    format!(
+                        "Служба драйвера {name} отключена в Windows, и драйвер принадлежит \
+                         другой программе. Нажмите ярлык «Iolit — остановить WinDivert» и \
+                         включите обход."
+                    ),
+                )
+                .into());
+            }
+            let changed = unsafe {
+                ChangeServiceConfigW(
+                    driver.raw_handle() as _,
+                    SERVICE_NO_CHANGE,
+                    SERVICE_DEMAND_START,
+                    SERVICE_NO_CHANGE,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            };
+            if changed == 0 {
+                return Err(coded(
+                    ErrorCode::WdDisabled,
+                    format!(
+                        "Служба драйвера {name} отключена в Windows, а включить её не удалось \
+                         ({}). Нажмите ярлык «Iolit — остановить WinDivert» и включите обход.",
+                        std::io::Error::last_os_error()
+                    ),
+                )
+                .into());
+            }
+            eprintln!("Служба драйвера {name} была отключена в Windows; Iolit включил её снова");
+        }
+        Ok(())
     }
 }
 
