@@ -200,6 +200,36 @@ fn first_line(e: &anyhow::Error) -> String {
     reason.lines().next().unwrap_or_default().trim().to_owned()
 }
 
+/// The packet driver itself refuses to start (WinDivert on Windows): no other
+/// strategy can do better, so selection stops with the reason instead of
+/// trying them all.
+fn driver_failure(e: &anyhow::Error) -> Option<anyhow::Error> {
+    if let Some(coded) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<zapret_core::codes::Coded>())
+        .filter(|c| c.code == zapret_core::ErrorCode::WdDisabled)
+    {
+        return Some(zapret_core::codes::coded(coded.code, coded.message.clone()).into());
+    }
+    let text = format!("{e:#}");
+    let line = text
+        .lines()
+        .find(|l| {
+            l.trim_start()
+                .starts_with("windivert: error opening filter")
+        })?
+        .trim();
+    let message = format!(
+        "Драйвер WinDivert не запускается, поэтому ни одна стратегия не заработает ({line}). \
+         Нажмите ярлык «Iolit — остановить WinDivert» и запустите подбор снова."
+    );
+    Some(if line.contains("disabled") {
+        zapret_core::codes::coded(zapret_core::ErrorCode::WdDisabled, message).into()
+    } else {
+        anyhow::anyhow!(message)
+    })
+}
+
 fn passed(results: &[ProbeResult]) -> BTreeSet<String> {
     results
         .iter()
@@ -336,6 +366,10 @@ pub async fn auto_select<B: Backend, P: Probes>(
             }
             // One strategy the engine rejects must not end the whole search.
             if let Err(e) = try_start(backend, &s.id).await {
+                // A driver that cannot start fails every candidate alike.
+                if let Some(fatal) = driver_failure(&e) {
+                    return Err(fatal);
+                }
                 skipped.push(format!("{} ({})", s.name, first_line(&e)));
                 continue;
             }

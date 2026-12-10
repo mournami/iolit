@@ -18,6 +18,8 @@ struct FakeBackend {
     events: Vec<String>,
     /// Strategies whose engine never starts.
     fail_start: Vec<String>,
+    /// The packet driver cannot start, whatever the strategy.
+    driver_broken: bool,
     fail_restore: bool,
     /// Replaces the two plain candidates.
     catalog: Option<Vec<Strategy>>,
@@ -32,6 +34,7 @@ impl FakeBackend {
             active: "original".into(),
             events: vec![],
             fail_start: vec![],
+            driver_broken: false,
             fail_restore: false,
             catalog: None,
             modes: vec![],
@@ -71,6 +74,11 @@ impl Backend for FakeBackend {
         self.events.push(format!("enable:{}", self.active));
         if self.fail_start.contains(&self.active) {
             bail!("engine startup failed\nlog tail");
+        }
+        if self.driver_broken && self.active != "original" {
+            bail!(
+                "winws2.exe exited\nLoaded 13 ip/subnets\nwindivert: error opening filter: The service cannot be started, either because it is disabled or because it has no enabled devices associated with it."
+            );
         }
         self.running = true;
         Ok(())
@@ -928,4 +936,27 @@ async fn selection_stops_taking_candidates_to_finish_within_three_minutes() {
     );
     assert_eq!(backend.lock().await.active, "original");
     assert!(backend.lock().await.running);
+}
+
+#[tokio::test]
+async fn a_driver_that_cannot_start_ends_selection_at_once() {
+    let (data, backend, state, probes) = setup(true, &[false], 0);
+    backend.lock().await.driver_broken = true;
+    let error = selector::auto_select(&state, &backend, &probes, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Драйвер WinDivert не запускается"),
+        "{error}"
+    );
+    assert!(error.ends_with("[WD-DISABLED]"), "{error}");
+    let events = backend.lock().await.events.clone();
+    assert!(
+        !events.iter().any(|e| e == "enable:candidate-2"),
+        "{events:?}"
+    );
+    assert_eq!(backend.lock().await.active, "original");
+    assert!(backend.lock().await.running);
+    assert!(!data.path().join("selection-recovery.json").exists());
 }
