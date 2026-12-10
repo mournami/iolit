@@ -33,6 +33,8 @@ pub struct Driver {
     pub running: bool,
     /// Image path as the service manager reports it, e.g. `\??\C:\...\WinDivert64.sys`.
     pub image: String,
+    /// Start type "Disabled": Windows refuses to load it.
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +141,12 @@ fn driver(f: &Facts) -> Option<DoctorCheck> {
         .filter(|d| d.running && !path_inside(&d.image, dir))
         .map(|d| d.name.as_str())
         .collect();
+    let disabled: Vec<_> = f
+        .drivers
+        .iter()
+        .filter(|d| d.disabled)
+        .map(|d| d.name.as_str())
+        .collect();
     Some(if !foreign.is_empty() {
         fail(
             "Драйвер WinDivert",
@@ -147,6 +155,16 @@ fn driver(f: &Facts) -> Option<DoctorCheck> {
                 "Драйвер {} загружен другой программой. Закройте её или остановите WinDivert \
                  ярлыком «Iolit — остановить WinDivert», затем включите обход.",
                 foreign.join(", ")
+            ),
+        )
+    } else if !disabled.is_empty() {
+        fail(
+            "Драйвер WinDivert",
+            ErrorCode::WdDisabled,
+            format!(
+                "Служба драйвера {} отключена в Windows, поэтому обход не запускается. \
+                 Нажмите ярлык «Iolit — остановить WinDivert» и включите обход.",
+                disabled.join(", ")
             ),
         )
     } else if f.drivers.iter().any(|d| d.running) {
@@ -300,6 +318,7 @@ mod tests {
                 name: "WinDivert".into(),
                 running: true,
                 image: format!(r"\??\{DIR}\bin\WinDivert64.sys"),
+                disabled: false,
             }],
             processes: vec![Process {
                 name: "winws.exe".into(),
@@ -353,6 +372,17 @@ mod tests {
         for label in ["GoodbyeDPI", "из другой папки", "Flowseal"] {
             assert!(detail.contains(label), "{detail}");
         }
+    }
+
+    #[test]
+    fn disabled_driver_service_is_named_with_its_code() {
+        let mut f = healthy();
+        f.drivers[0].running = false;
+        f.drivers[0].disabled = true;
+        let driver = find(&checks(&f), "Драйвер WinDivert").clone();
+        assert!(!driver.ok);
+        assert_eq!(driver.code, Some(ErrorCode::WdDisabled));
+        assert!(driver.detail.unwrap().contains("остановить WinDivert"));
     }
 
     #[test]

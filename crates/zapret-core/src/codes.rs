@@ -6,11 +6,12 @@ use std::fmt;
 
 impl ErrorCode {
     /// Every code, in the order of `docs/ERRORS.md`.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::SvcDown,
         Self::EngineDown,
         Self::EngineFiles,
         Self::WdBusy,
+        Self::WdDisabled,
         Self::BypassConflict,
         Self::DnsBlocked,
         Self::DnsSecure,
@@ -31,6 +32,7 @@ impl ErrorCode {
             Self::EngineDown => "ENGINE-DOWN",
             Self::EngineFiles => "ENGINE-FILES",
             Self::WdBusy => "WD-BUSY",
+            Self::WdDisabled => "WD-DISABLED",
             Self::BypassConflict => "BYPASS-CONFLICT",
             Self::DnsBlocked => "DNS-BLOCKED",
             Self::DnsSecure => "DNS-SECURE",

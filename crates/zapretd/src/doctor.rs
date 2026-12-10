@@ -64,7 +64,7 @@ mod imp {
 mod imp {
     use super::{Driver, Process, Service};
     use windows_service::{
-        service::{ServiceAccess, ServiceState},
+        service::{ServiceAccess, ServiceStartType, ServiceState},
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
     use windows_sys::Win32::{
@@ -105,13 +105,15 @@ mod imp {
             .iter()
             .filter_map(|name| {
                 let service = open(name)?;
+                let config = service.query_config().ok();
                 Some(Driver {
                     name: (*name).into(),
                     running: running(&service),
-                    image: service
-                        .query_config()
+                    image: config
+                        .as_ref()
                         .map(|c| c.executable_path.to_string_lossy().into_owned())
                         .unwrap_or_default(),
+                    disabled: config.is_some_and(|c| c.start_type == ServiceStartType::Disabled),
                 })
             })
             .collect();

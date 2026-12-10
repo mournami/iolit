@@ -115,6 +115,9 @@ pub enum ErrorCode {
     /// The WinDivert driver is loaded by another program.
     #[serde(rename = "WD-BUSY")]
     WdBusy,
+    /// The WinDivert driver service is disabled in Windows.
+    #[serde(rename = "WD-DISABLED")]
+    WdDisabled,
     /// Another bypass program is running.
     #[serde(rename = "BYPASS-CONFLICT")]
     BypassConflict,

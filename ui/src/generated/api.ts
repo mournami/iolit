@@ -6,7 +6,7 @@ export type ApiResponse = { ok: boolean, data?: DaemonResponse, error?: string,
  * Stable code of a known failure; `error` then ends with `[CODE]`.
  */
 code?: ErrorCode, };
-export type ErrorCode = "SVC-DOWN" | "ENGINE-DOWN" | "ENGINE-FILES" | "WD-BUSY" | "BYPASS-CONFLICT" | "DNS-BLOCKED" | "DNS-SECURE" | "NFT-MISSING" | "NFT-TABLE" | "QUEUE-MISSING" | "QUEUE-BUSY" | "STRATEGY-NONE" | "TG-PORT" | "WEB-TOKEN" | "PF-RULES" | "NET-UPLINK";
+export type ErrorCode = "SVC-DOWN" | "ENGINE-DOWN" | "ENGINE-FILES" | "WD-BUSY" | "WD-DISABLED" | "BYPASS-CONFLICT" | "DNS-BLOCKED" | "DNS-SECURE" | "NFT-MISSING" | "NFT-TABLE" | "QUEUE-MISSING" | "QUEUE-BUSY" | "STRATEGY-NONE" | "TG-PORT" | "WEB-TOKEN" | "PF-RULES" | "NET-UPLINK";
 export type Strategy = { id: string, name: string, description: string, supported: boolean, arguments: Array<string>, };
 export type Capabilities = { tcp: boolean, udp: boolean, ipv6: boolean, packet_injection: boolean, };
 export type SecureDns = { 

@@ -645,6 +645,11 @@
           "const": "WD-BUSY"
         },
         {
+          "description": "The WinDivert driver service is disabled in Windows.",
+          "type": "string",
+          "const": "WD-DISABLED"
+        },
+        {
           "description": "Another bypass program is running.",
           "type": "string",
           "const": "BYPASS-CONFLICT"
