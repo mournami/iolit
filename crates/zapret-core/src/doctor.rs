@@ -33,7 +33,8 @@ pub struct Driver {
     pub running: bool,
     /// Image path as the service manager reports it, e.g. `\??\C:\...\WinDivert64.sys`.
     pub image: String,
-    /// Start type "Disabled": Windows refuses to load it.
+    /// Start type "Disabled": Windows refuses to load it. Also reported for a
+    /// loaded WinDivert, whose service is marked for deletion.
     pub disabled: bool,
 }
 
@@ -144,7 +145,9 @@ fn driver(f: &Facts) -> Option<DoctorCheck> {
     let disabled: Vec<_> = f
         .drivers
         .iter()
-        .filter(|d| d.disabled)
+        // A loaded WinDivert marks its service for deletion, which the
+        // service manager reports as disabled too.
+        .filter(|d| d.disabled && !d.running)
         .map(|d| d.name.as_str())
         .collect();
     Some(if !foreign.is_empty() {
@@ -383,6 +386,14 @@ mod tests {
         assert!(!driver.ok);
         assert_eq!(driver.code, Some(ErrorCode::WdDisabled));
         assert!(driver.detail.unwrap().contains("остановить WinDivert"));
+    }
+
+    #[test]
+    fn a_loaded_driver_marked_for_deletion_is_not_disabled() {
+        let mut f = healthy();
+        f.drivers[0].disabled = true;
+        let driver = find(&checks(&f), "Драйвер WinDivert").clone();
+        assert!(driver.ok, "{driver:?}");
     }
 
     #[test]

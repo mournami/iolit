@@ -199,8 +199,9 @@ mod driver {
         service::{ServiceAccess, ServiceStartType},
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
-    use windows_sys::Win32::System::Services::{
-        ChangeServiceConfigW, SERVICE_DEMAND_START, SERVICE_NO_CHANGE,
+    use windows_sys::Win32::{
+        Foundation::ERROR_SERVICE_MARKED_FOR_DELETE,
+        System::Services::{ChangeServiceConfigW, SERVICE_DEMAND_START, SERVICE_NO_CHANGE},
     };
     use zapret_core::{
         ErrorCode,
@@ -266,6 +267,15 @@ mod driver {
                     std::ptr::null(),
                 )
             };
+            // A loaded WinDivert marks its own service for deletion, and the
+            // service manager then reports it as disabled. Nothing to fix:
+            // WinDivert reopens the loaded driver.
+            if changed == 0
+                && std::io::Error::last_os_error().raw_os_error()
+                    == Some(ERROR_SERVICE_MARKED_FOR_DELETE as i32)
+            {
+                continue;
+            }
             if changed == 0 {
                 return Err(coded(
                     ErrorCode::WdDisabled,
