@@ -941,6 +941,19 @@ async fn selection_stops_taking_candidates_to_finish_within_three_minutes() {
 #[tokio::test]
 async fn a_driver_that_cannot_start_ends_selection_at_once() {
     let (data, backend, state, probes) = setup(true, &[false], 0);
+    // A third candidate that would never be reached.
+    backend.lock().await.catalog = Some(
+        ["candidate-1", "candidate-2", "candidate-3"]
+            .iter()
+            .map(|id| Strategy {
+                id: id.to_string(),
+                name: id.to_string(),
+                description: String::new(),
+                supported: true,
+                arguments: vec!["--test".into()],
+            })
+            .collect(),
+    );
     backend.lock().await.driver_broken = true;
     let error = selector::auto_select(&state, &backend, &probes, None)
         .await
@@ -951,9 +964,14 @@ async fn a_driver_that_cannot_start_ends_selection_at_once() {
         "{error}"
     );
     assert!(error.ends_with("[WD-DISABLED]"), "{error}");
+    // The second candidate confirms it is the driver, not a fluke.
     let events = backend.lock().await.events.clone();
     assert!(
-        !events.iter().any(|e| e == "enable:candidate-2"),
+        events.iter().any(|e| e == "enable:candidate-2"),
+        "{events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| e == "enable:candidate-3"),
         "{events:?}"
     );
     assert_eq!(backend.lock().await.active, "original");

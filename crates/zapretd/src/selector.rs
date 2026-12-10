@@ -347,6 +347,8 @@ pub async fn auto_select<B: Backend, P: Probes>(
         // Every video mode but the one in use; after one full pass only
         // "disabled" depends on the strategy.
         let mut other_modes: Vec<String> = video_modes.iter().skip(1).cloned().collect();
+        // The last candidate's engine failed because of the packet driver.
+        let mut driver_failed = false;
         for (index, s) in candidates.iter().enumerate() {
             if state.cancelled.load(Ordering::Acquire) {
                 return Ok(None);
@@ -367,8 +369,15 @@ pub async fn auto_select<B: Backend, P: Probes>(
             // One strategy the engine rejects must not end the whole search.
             if let Err(e) = try_start(backend, &s.id).await {
                 // A driver that cannot start fails every candidate alike.
+                // Once can be a fluke of a first driver load; twice in a
+                // row it is not.
                 if let Some(fatal) = driver_failure(&e) {
-                    return Err(fatal);
+                    if driver_failed {
+                        return Err(fatal);
+                    }
+                    driver_failed = true;
+                } else {
+                    driver_failed = false;
                 }
                 skipped.push(format!("{} ({})", s.name, first_line(&e)));
                 continue;
