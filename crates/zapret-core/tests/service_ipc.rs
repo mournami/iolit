@@ -65,7 +65,9 @@ async fn service_rejects_invalid_commands_without_changing_state() {
     }
     let running = snapshot().await;
     let stopped = request_command::<()>(DaemonCommand::Disable).await;
-    if started.is_err() {
+    if started.is_err() || !running.service.running {
+        eprintln!("state after enable: {:?}", running.service.warnings);
+        eprintln!("operation: {:?}", running.operation);
         eprintln!(
             "engine startup log: {:?}",
             request_command::<Vec<String>>(DaemonCommand::Logs).await
