@@ -10,9 +10,11 @@ use std::{
 use zapret_core::{ipc::request_command, redact::redact, *};
 
 /// Enough for the tail of a log; keeps the report small enough to send.
+#[cfg(not(target_os = "macos"))]
 const MAX_FILE: usize = 32 * 1024;
 
-#[cfg(not(target_os = "linux"))]
+/// The same sections on every system: what the app can read itself, then
+/// the service's state, Doctor and the engine log tail, all masked.
 pub async fn build() -> String {
     let mut out = String::new();
     let now = SystemTime::now()
@@ -59,30 +61,6 @@ pub async fn build() -> String {
     redact(&out, &domains)
 }
 
-/// Linux uses the daemon's report allowlist and public system metadata.
-#[cfg(target_os = "linux")]
-pub async fn build() -> String {
-    let mut out = String::new();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    section(
-        &mut out,
-        "Iolit",
-        format!("Версия приложения: {VERSION}\nВремя (unix): {now}"),
-    );
-    local_facts(&mut out, None).await;
-    match request_command::<Report>(DaemonCommand::Report).await {
-        Ok(report) => section(&mut out, "Служба: отчёт", pretty(&report)),
-        Err(e) => section(
-            &mut out,
-            "Служба: отчёт",
-            format!("Служба не ответила: {e:#}"),
-        ),
-    }
-    redact(&out, &[])
-}
-
 fn section(out: &mut String, title: &str, body: impl AsRef<str>) {
     out.push_str(&format!(
         "===== {title} =====\n{}\n\n",
@@ -95,6 +73,7 @@ fn pretty(value: &impl serde::Serialize) -> String {
 }
 
 /// The last `MAX_FILE` bytes of a text file, or why it could not be read.
+#[cfg(not(target_os = "macos"))]
 fn tail(path: &Path) -> String {
     match std::fs::read(path) {
         Ok(bytes) => {
@@ -107,12 +86,18 @@ fn tail(path: &Path) -> String {
 
 /// The service keeps the engine log in its data folder, which an ordinary
 /// user may not be allowed to read.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn read_engine_log(install: Option<&Path>) -> String {
     let (Some(data), Some(install)) = (std::env::var_os("ProgramData"), install) else {
         return "Папка данных не найдена.".into();
     };
     tail(&windows_data_dir(Path::new(&data), install).join("engine.log"))
+}
+
+/// On Linux and macOS the engine log is readable by root only.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn read_engine_log(_install: Option<&Path>) -> String {
+    "Его может прочитать только служба: выполните iolitctl logs.".into()
 }
 
 #[cfg(windows)]
@@ -151,7 +136,9 @@ async fn local_facts(out: &mut String, install: Option<&Path>) {
         "Служба в Windows",
         run(&sc, &["query", "ZapretDesktop"]).await
             + &run(&sc, &["qc", "ZapretDesktop"]).await
-            + &run(&sc, &["query", "WinDivert"]).await,
+            + &run(&sc, &["query", "WinDivert"]).await
+            // Start type: a disabled driver service stops every strategy.
+            + &run(&sc, &["qc", "WinDivert"]).await,
     );
     let Some(install) = install else {
         section(out, "Установка", "Папка программы не определена");
