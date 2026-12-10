@@ -39,6 +39,14 @@ wait_for() { # seconds jq-expression
 }
 # Waits for the new version; stops early when the service reports that
 # the update failed.
+gone() { # path
+    for _ in $(seq 30); do
+        [ -e "$1" ] || return 0
+        sleep 1
+    done
+    echo "Still there after 30 s: $1" >&2
+    return 1
+}
 installed() {
     wait_for 180 ".data.version == \"$1\" or ((.data.app.error // \"\") | contains(\"не установилось\") or contains(\"установщик\"))"
     test "$(state version)" = "$1"
@@ -65,8 +73,9 @@ test "$(cat /opt/iolit/VERSION)" = "$next"
 test "$(cat /opt/iolit/.init-system)" = systemd
 # The download is gone once the version it offered runs.
 wait_for 10 '.data.app.available == null'
-test ! -e "$updates/update.tar.gz"
-test ! -e /opt/.iolit-transaction
+# The new service answers before the update process has cleaned up.
+gone "$updates/update.tar.gz"
+gone /opt/.iolit-transaction
 journalctl -u iolit-update --no-pager | grep -q "Ставим Iolit $next"
 
 echo "== archive: $after cannot start, $next comes back and says why"
