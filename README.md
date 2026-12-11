@@ -136,6 +136,21 @@ macOS 13 or newer.
 Later versions install when you press «Обновить». To remove the service, run
 `sudo /Library/Iolit/install.sh --uninstall`, then delete the app.
 
+**nix-darwin.** The flake also has a nix-darwin module with the service and
+`iolitctl` (built from source, Apple Silicon):
+
+```nix
+inputs.iolit.url = "github:mournami/iolit";
+# in darwinSystem's modules:
+iolit.darwinModules.default
+{ services.iolit.enable = true; }
+```
+
+Nix updates this service; «Обновить» in the window does not. The window is
+the same Iolit.app from the releases: do not press «Установить службу» in it.
+Remove a service installed by the app first:
+`sudo /Library/Iolit/install.sh --uninstall`.
+
 ## Routers (OpenWrt, in development)
 
 We are bringing Iolit to OpenWrt routers, so that the bypass works for every

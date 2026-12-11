@@ -133,6 +133,21 @@ macOS 13 или новее.
 Следующие версии ставятся кнопкой «Обновить». Чтобы удалить службу, выполни
 `sudo /Library/Iolit/install.sh --uninstall`, потом удали приложение.
 
+**nix-darwin.** В flake есть и модуль для nix-darwin: служба и `iolitctl`
+(собираются из исходников, Apple Silicon):
+
+```nix
+inputs.iolit.url = "github:mournami/iolit";
+# в modules у darwinSystem:
+iolit.darwinModules.default
+{ services.iolit.enable = true; }
+```
+
+Такую службу обновляет Nix, кнопка «Обновить» в окне её не трогает. Окно — то
+же Iolit.app из релизов, только «Установить службу» в нём не нажимай. Службу,
+которую поставило приложение, сначала удали:
+`sudo /Library/Iolit/install.sh --uninstall`.
+
 ## Роутеры (OpenWrt, в разработке)
 
 Мы переносим Iolit на роутеры с OpenWrt, чтобы обход работал сразу для всех
