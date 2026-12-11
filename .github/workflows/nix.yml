@@ -34,4 +34,4 @@ jobs:
       # The package, plus a nix-darwin system with services.iolit: the launchd
       # job points at the service and the engine is in place.
       - run: nix flake check -L
-      - run: nix build -L ./nix/darwin-check#check --override-input iolit "git+file://$PWD"
+      - run: nix build -L ./nix/darwin-check#check --override-input iolit "git+file://$PWD?shallow=1"
