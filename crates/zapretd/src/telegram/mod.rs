@@ -133,9 +133,9 @@ impl Manager {
         state.error = None;
         if enabled {
             self.start(state).await?;
-            std::fs::write(self.data.join(ENABLED), b"1")?;
+            crate::write_atomic(self.data.join(ENABLED), b"1")?;
         } else {
-            let persisted = std::fs::write(self.data.join(ENABLED), b"0");
+            let persisted = crate::write_atomic(self.data.join(ENABLED), b"0");
             state.running = None;
             persisted.context("Прокси остановлен, но сохранить настройку не удалось")?;
         }
@@ -185,7 +185,7 @@ impl Manager {
             return Ok(secret);
         }
         getrandom::fill(&mut secret).context("Нет источника случайных чисел")?;
-        std::fs::write(&file, hex::encode(secret))?;
+        crate::write_atomic(&file, hex::encode(secret))?;
         Ok(secret)
     }
 

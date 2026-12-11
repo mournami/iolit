@@ -114,7 +114,7 @@ impl<E: Engine> Controller<E> {
             return Err(e.context("Новый набор стратегий не запустился"));
         }
         if self.active != old_active {
-            std::fs::write(self.data.join("strategy"), &self.active)?;
+            crate::write_atomic(self.data.join("strategy"), &self.active)?;
         }
         Ok(())
     }
@@ -185,13 +185,13 @@ impl<E: Engine> Controller<E> {
         Ok(())
     }
     fn disable(&mut self) -> Result<()> {
-        let persisted = std::fs::write(self.data.join("enabled"), b"0");
+        let persisted = crate::write_atomic(self.data.join("enabled"), b"0");
         self.stop()?;
         persisted.context("Движок остановлен, но сохранить настройку не удалось")
     }
     async fn enable(&mut self) -> Result<()> {
         self.start().await?;
-        std::fs::write(self.data.join("enabled"), b"1")?;
+        crate::write_atomic(self.data.join("enabled"), b"1")?;
         Ok(())
     }
     async fn set_strategy(&mut self, id: &str) -> Result<()> {
@@ -211,12 +211,12 @@ impl<E: Engine> Controller<E> {
     }
     /// Store the active strategy and the engine it was chosen for.
     fn save_strategy(&self) -> Result<()> {
-        std::fs::write(self.data.join("strategy"), &self.active)?;
+        crate::write_atomic(self.data.join("strategy"), &self.active)?;
         self.save_engine()
     }
     fn save_engine(&self) -> Result<()> {
         if let Some(engine) = catalog_engine(&self.catalog) {
-            std::fs::write(self.data.join(STRATEGY_ENGINE), engine)?;
+            crate::write_atomic(self.data.join(STRATEGY_ENGINE), engine)?;
         }
         Ok(())
     }
@@ -281,7 +281,7 @@ impl<E: Engine> Controller<E> {
             return Ok(());
         }
         let file = self.data.join(AUTO_SWITCH);
-        let write = |on: bool| std::fs::write(&file, if on { "1" } else { "0" });
+        let write = |on: bool| crate::write_atomic(&file, if on { "1" } else { "0" });
         write(enabled)?;
         let running = self.status()?.running;
         self.stop()?;
@@ -315,7 +315,7 @@ impl<E: Engine> Controller<E> {
     fn store_youtube_choice(&self) -> Result<()> {
         let file = self.data.join(YOUTUBE_WS);
         match &self.youtube_choice {
-            Some(id) => std::fs::write(file, id)?,
+            Some(id) => crate::write_atomic(file, id)?,
             None => match std::fs::remove_file(file) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
                 _ => {}
@@ -343,7 +343,7 @@ impl<E: Engine> Controller<E> {
         if (chosen && !stale) || choices < 2 {
             return Ok(false);
         }
-        std::fs::write(self.data.join(FIRST_SELECTION), b"1")?;
+        crate::write_atomic(self.data.join(FIRST_SELECTION), b"1")?;
         // Recorded now, so a cancelled or failed selection is not repeated.
         self.save_engine()?;
         Ok(true)
