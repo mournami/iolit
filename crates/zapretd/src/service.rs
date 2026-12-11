@@ -229,9 +229,18 @@ impl<E: Engine> Controller<E> {
             .collect::<std::io::Result<Vec<_>>>()?
             .into_iter()
             .any(|exists| exists);
+        // A damaged record counts as missing: one selection again, not an
+        // error on every enable.
         let saved = match std::fs::read_to_string(self.data.join(STRATEGY_ENGINE)) {
             Ok(engine) => Some(engine.trim().to_owned()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData
+                ) =>
+            {
+                None
+            }
             Err(e) => return Err(e.into()),
         };
         Ok(chosen && saved.as_deref() != catalog_engine(&self.catalog))
@@ -341,11 +350,13 @@ impl<E: Engine> Controller<E> {
     }
     /// Stored user domains, one per line, in the form winws matches.
     fn stored_domains(&self) -> Result<Vec<String>> {
-        match std::fs::read_to_string(self.data.join(USER_DOMAINS)) {
-            Ok(text) => Ok(text
+        // Damaged lines (not text after a power cut or a full disk) are
+        // dropped, so the user can still see and edit the rest.
+        match std::fs::read(self.data.join(USER_DOMAINS)) {
+            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes)
                 .lines()
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
+                .filter(|l| !l.is_empty() && !l.contains(char::REPLACEMENT_CHARACTER))
                 .map(str::to_owned)
                 .collect()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
