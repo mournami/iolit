@@ -208,7 +208,7 @@ class AppState {
       await api('remove_domain', { domain });
       await this.loadDomains();
       if (this.lastDomain === domain) this.lastDomain = '';
-      this.notice = `Домен ${domain} удалён из вашего списка`;
+      this.notice = `Домен ${domain} удалён из вашего списка.`;
     } catch (e) {
       this.error = String(e);
     } finally {

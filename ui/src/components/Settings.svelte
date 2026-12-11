@@ -237,8 +237,8 @@
               Прокси работает на этом компьютере, порт 1443. Перед выключением отключите его в Telegram:
               «Настройки» → «Продвинутые настройки» → «Тип соединения».
             {:else}
-              Локальный прокси для Telegram Desktop: трафик идёт по WebSocket напрямую к серверам Telegram, без
-              сторонних серверов. Работает и при выключенном обходе.
+              Локальный прокси для Telegram Desktop: трафик идёт по WebSocket напрямую к серверам Telegram.
+              Работает и при выключенном обходе.
             {/if}
           </p>
           {#if tg?.error}<p class="row-d bad">{tg.error}</p>{/if}
@@ -385,7 +385,7 @@
     <section class="panel band" aria-labelledby="domains-title" bind:this={domainSection}>
       <div class="panel-h">
         <div>
-          <h2 class="h2" id="domains-title">Свои домены</h2>
+          <h2 class="h2" id="domains-title">Свои сайты</h2>
           <p class="sub">Сайты, которые у вас не открываются. Поддомены входят сами.</p>
         </div>
       </div>
@@ -407,7 +407,7 @@
       {#if app.domains.length}
         <p class="count">
           {app.domains.length}
-          {plural(app.domains.length, 'домен', 'домена', 'доменов')} в вашем списке, общий список не меняется
+          {plural(app.domains.length, 'сайт', 'сайта', 'сайтов')} в вашем списке, общий список не меняется
         </p>
         <div class="domains-scroll scroll-host" use:scrollbars>
           <ul class="domains">

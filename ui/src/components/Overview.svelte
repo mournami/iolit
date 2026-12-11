@@ -68,7 +68,7 @@
   const at = $derived(app.checkedAt ? ` в ${formatClock(app.checkedAt)}` : '');
   const summary = $derived.by(() => {
     if (op?.busy) return op.total ? `${op.stage}, ${op.current} из ${op.total}` : op.stage || 'Проверяем…';
-    if (internet && !internet.ok) return 'Нет доступа к интернету: остальные результаты не показательны';
+    if (internet && !internet.ok) return 'Нет доступа к интернету: остальные результаты непоказательны';
     if (!checked.length) return 'Проверка покажет, какие соединения проходят в вашей сети';
     const n = checked.length;
     if (!failed) return `${n === 1 ? 'Проверка пройдена' : `Все ${n} ${plural(n, 'проверка', 'проверки', 'проверок')} пройдены`}${at}`;

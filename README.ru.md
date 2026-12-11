@@ -133,8 +133,8 @@ macOS 13 или новее.
 Следующие версии ставятся кнопкой «Обновить». Чтобы удалить службу, выполни
 `sudo /Library/Iolit/install.sh --uninstall`, потом удали приложение.
 
-**nix-darwin.** В flake есть и модуль для nix-darwin: служба и `iolitctl`
-(собираются из исходников, Apple Silicon):
+**nix-darwin.** На Mac с Apple Silicon подключи flake и включи модуль со
+службой и `iolitctl` (собирается из исходников):
 
 ```nix
 inputs.iolit.url = "github:mournami/iolit";
