@@ -107,5 +107,6 @@ offer "$out/b" "$next" "Iolit-$next-linux-x86_64.deb" update.deb
 iolitctl update
 installed "$next"
 dpkg-query -W -f='${Version}\n' iolit | grep -q "^$next"
-apt-get remove -y iolit
+# The new service answers while the update's dpkg is still finishing: wait for its lock.
+apt-get -o DPkg::Lock::Timeout=120 remove -y iolit
 echo "Self-update checks passed: $v -> $next (archive and .deb), rollback from $after"
