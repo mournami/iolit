@@ -8,7 +8,7 @@
 ![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20%C2%B7%20macOS%20(experimental)-informational)
 ![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
 
-[English](README.md) · Русский
+[English](README.md) · Русский · [Telegram](https://t.me/iolitdev)
 
 </div>
 
@@ -232,6 +232,13 @@ iolit.darwinModules.default
 
 Если ничего не помогло, сохрани отчёт («Подробности» на главной → «Сохранить
 отчёт») и приложи его к [issue](https://github.com/mournami/iolit/issues).
+
+## Поддержка
+
+Что-то не работает, есть вопрос или идея? Напиши нам в телеграм-канал
+[@iolitdev](https://t.me/iolitdev) или создай
+[issue](https://github.com/mournami/iolit/issues). Если это поломка, приложи
+файл отчёта: IP-адреса и твои домены в нём скрыты.
 
 ## Прокси для Telegram
 

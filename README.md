@@ -8,7 +8,7 @@
 ![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20%C2%B7%20macOS%20(experimental)-informational)
 ![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
 
-English · [Русский](README.ru.md)
+English · [Русский](README.ru.md) · [Telegram](https://t.me/iolitdev)
 
 </div>
 
@@ -237,6 +237,13 @@ Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS
 If nothing here helped, save the report («Подробности» on the main page →
 «Сохранить отчёт») and attach it to an
 [issue](https://github.com/mournami/iolit/issues).
+
+## Support
+
+Something does not work, or you have a question or an idea? Write to us in the
+Telegram channel [@iolitdev](https://t.me/iolitdev) or open an
+[issue](https://github.com/mournami/iolit/issues). For a bug, attach the report
+file: it hides your IP addresses and domains.
 
 ## Telegram proxy
 
