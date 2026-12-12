@@ -485,3 +485,96 @@ test. Native rendering still requires testing on the target desktop.
 The Windows signed rolling update channel remains separate; Linux users update
 by installing a new archive. A successful Linux build is not a guarantee of
 strategy effectiveness on every network or compatibility with every distro.
+
+## OpenWrt two-VM lab (0.6.3 checkpoint)
+
+The host runs two ARM64 OpenWrt VMs. The router has QEMU user-mode WAN
+(eth0, 10.0.2.15) and a socket LAN (eth1, br-lan, 192.168.77.1/24). The client
+has only that socket LAN, 192.168.77.2/24, gateway/DNS 192.168.77.1. There is
+no separate client WAN. No host bridge, TAP device or host firewall change is
+required. SSH 2222, HTTP 8089 and the QEMU LAN socket 10090 bind to loopback.
+
+Install QEMU and ARM UEFI firmware. The launcher accepts
+`IOLIT_OPENWRT_FIRMWARE` if the firmware is not in its known locations.
+Initially bootstrap the router with `sh scripts/openwrt_vm.sh` and its printed
+DHCP command. Then shut it down and launch these in separate host terminals:
+
+```sh
+sh scripts/openwrt_vm.sh --lan
+sh scripts/openwrt_vm.sh --client
+```
+
+Keep both terminals running. `--fresh` resets the chosen VM's disk; omit it
+when resuming a lab. The router uses `work/openwrt-vm/disk.img`, the client
+`client.img`. `flock` prevents a second launcher from rewriting a running
+VM's disk. Treat these guests as disposable; never bridge their passwordless
+root SSH to an external network.
+
+Run `sh scripts/setup_openwrt_lab.sh` from the host to move router eth0 into WAN
+and eth1 into br-lan. It checks the guest and MACs, saves the original network
+and firewall configuration in `/root/iolit-lab-before`, and permits forwarded
+management ports only from the QEMU gateway. Allow network restart to finish.
+
+In the **client console**, check its MAC before configuring it (both consoles
+otherwise say `root@OpenWrt`). BusyBox may lack `hostname`, `ip -br` and `od`.
+
+```sh
+if [ "$(cat /sys/class/net/eth0/address)" = '52:54:00:12:34:58' ]; then
+    uci set network.lan.proto=static
+    uci set network.lan.ipaddr=192.168.77.2
+    uci set network.lan.netmask=255.255.255.0
+    uci set network.lan.gateway=192.168.77.1
+    uci set network.lan.dns=192.168.77.1
+    uci commit network
+    /etc/init.d/network restart
+fi
+```
+
+Download the `Iolit-OpenWrt-DEVELOPMENT` artifact from the desired commit's CI
+run and extract it under `outputs/openwrt-ci`. First, on a clean router, run
+`sh scripts/check_openwrt_vm.sh outputs/openwrt-ci/iolit-openwrt-aarch64-development.tar.gz`.
+It tests installation, queue creation, on/off, domain retention across a service
+restart and uninstall. It retains settings; a second clean-install test requires
+a fresh disposable guest. It does not prove forwarding.
+
+Check client DNS/HTTP/HTTPS without Iolit first. Then, on the host:
+
+```sh
+sh scripts/check_openwrt_forward.sh prepare
+# Run HTTP/HTTPS on the client, not the host or router console.
+sh scripts/check_openwrt_forward.sh stats
+sh scripts/check_openwrt_forward.sh reload-firewall
+sh scripts/check_openwrt_forward.sh baseline
+# Run new HTTP/HTTPS requests on the client.
+sh scripts/check_openwrt_forward.sh stats
+python3 scripts/check_openwrt_web.py
+```
+
+`baseline` takes a new comparison point. `stats` rejects no growth, drops or
+comparison across different table/engine generations. After reboot, take a new
+baseline rather than comparing reset counters with a previous engine. Background
+service probes can also increment counters; totals are not attributed solely to
+one client request. The web check reads the key over SSH without printing it and
+sends only snapshots and malformed JSON; it does not change daemon settings.
+
+Observed in the user-run lab (OpenWrt 25.12.6, Iolit 0.6.3, aarch64):
+
+- Installer fetched matching queue kernel modules. Install/uninstall, on/off and
+  saved domains across procd restart passed.
+- Client gateway ping, DNS, HTTP and HTTPS worked with Iolit absent and enabled.
+  Queue sequence grew, and both queue drop counters remained zero.
+- A client UDP STUN request received a valid Binding Success response with the
+  matching magic cookie and transaction ID. UDP counters grew in both directions.
+- firewall4 reload retained the Iolit table and queue. A fresh client HTTPS
+  request afterwards added 23 queued packets without drops.
+- Router reboot restored enabled state, strategy and video mode. Client HTTPS
+  worked afterwards with a new table/queue generation and no queue drops.
+- Web page/CSP and authenticated API passed; missing/wrong keys returned 401,
+  foreign Origin returned 403, malformed JSON was rejected and the next valid
+  request succeeded.
+
+Not established: effective bypass of a particular ISP, actual video/voice
+playback, browser interaction, throughput or RAM limits of physical routers,
+software/hardware flow-offload compatibility, OpenWrt upgrade/rollback acceptance,
+or other CPU targets. The VM uses emulation on x86_64, so it is not a router
+performance benchmark.
