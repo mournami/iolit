@@ -4,6 +4,9 @@ import type { BundleStatus, DoctorCheck, DoctorResult, Snapshot } from './types'
 
 export type Page = 'overview' | 'settings';
 
+/** How long a service that just answered may stay silent before it counts as missing. */
+const RECONNECT_GRACE_MS = 10_000;
+
 /** Command currently waiting for the service, used to word the busy state. */
 type Pending = 'enable' | 'disable' | 'strategy' | 'youtube' | 'auto' | 'install' | 'diagnose' | 'select' | 'cancel' | 'doctor' | 'dns' | 'update' | 'telegram' | null;
 
@@ -31,6 +34,9 @@ class AppState {
   /** When this window saw the last check finish; the service does not report it. */
   checkedAt = $state<Date | null>(null);
   #refreshing = false;
+  /** The service stopped answering moments ago; it is probably restarting. */
+  reconnecting = $state(false);
+  #lostAt: number | null = null;
 
   get service() {
     return this.data?.service;
@@ -56,7 +62,13 @@ class AppState {
     this.#refreshing = true;
     try {
       const wasBusy = !!this.data?.operation.busy;
-      this.data = await api<Snapshot>('snapshot');
+      const next = await api<Snapshot>('snapshot');
+      // A restart takes a few seconds: do not offer to install the service meanwhile.
+      if (this.installed && !next.service.installed) this.#lostAt ??= Date.now();
+      else this.#lostAt = null;
+      this.reconnecting = this.#lostAt !== null && Date.now() - this.#lostAt < RECONNECT_GRACE_MS;
+      if (this.reconnecting) return;
+      this.data = next;
       if (wasBusy && !this.data.operation.busy && this.data.operation.results.length) this.checkedAt = new Date();
     } catch (e) {
       this.error = String(e);

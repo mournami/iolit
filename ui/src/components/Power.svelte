@@ -9,7 +9,7 @@
 
   const service = $derived(app.service);
   const mode = $derived(
-    !native ? 'preview' : !app.loaded ? 'loading' : !app.installed ? 'missing' : app.running ? 'on' : 'off',
+    !native ? 'preview' : !app.loaded || app.reconnecting ? 'loading' : !app.installed ? 'missing' : app.running ? 'on' : 'off',
   );
 
   const pendingText = $derived(
@@ -164,6 +164,8 @@
     letter-spacing: -0.03em;
   }
   .sub {
+    /* The card's own text colour, not the page's muted one: it sits on the brand colour. */
+    color: inherit;
     margin-top: 16px;
     font-size: 15px;
     line-height: 20px;

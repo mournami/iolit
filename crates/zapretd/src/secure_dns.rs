@@ -680,23 +680,20 @@ pub(crate) fn best_interface() -> Option<u32> {
 /// Whether the system resolver finds `name` now; for Doctor. `None` where
 /// the check does not exist.
 pub fn system_resolves(name: &str, wait: Duration) -> Option<bool> {
-    #[cfg(windows)]
-    return Some(imp::resolves(&[name], wait));
-    #[cfg(unix)]
+    #[cfg(any(windows, unix))]
     {
-        use std::net::ToSocketAddrs;
         let name = name.to_owned();
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("iolit-dns".into())
-            .spawn(move || {
-                let resolved = (name.as_str(), 443)
+        answer_within(wait, move || {
+            #[cfg(windows)]
+            return imp::resolves(&[&name], wait);
+            #[cfg(unix)]
+            {
+                use std::net::ToSocketAddrs;
+                (name.as_str(), 443)
                     .to_socket_addrs()
-                    .is_ok_and(|mut a| a.next().is_some());
-                let _ = sender.send(resolved);
-            })
-            .ok()?;
-        Some(receiver.recv_timeout(wait).unwrap_or(false))
+                    .is_ok_and(|mut a| a.next().is_some())
+            }
+        })
     }
     #[cfg(not(any(windows, unix)))]
     {
@@ -705,9 +702,36 @@ pub fn system_resolves(name: &str, wait: Duration) -> Option<bool> {
     }
 }
 
+/// A system lookup cannot be interrupted and on a broken network may block far
+/// longer than `wait`, so it runs on its own thread: no answer in time is a no.
+#[cfg(any(windows, unix))]
+fn answer_within(wait: Duration, lookup: impl FnOnce() -> bool + Send + 'static) -> Option<bool> {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("iolit-dns".into())
+        .spawn(move || {
+            let _ = sender.send(lookup());
+        })
+        .ok()?;
+    Some(receiver.recv_timeout(wait).unwrap_or(false))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn a_hanging_lookup_does_not_hold_the_system_check() {
+        let started = std::time::Instant::now();
+        let answer = answer_within(Duration::from_millis(50), || {
+            std::thread::sleep(Duration::from_secs(5));
+            true
+        });
+        assert_eq!(answer, Some(false));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(answer_within(Duration::from_secs(5), || true), Some(true));
+    }
     use std::cell::RefCell;
 
     /// One adapter; DNS works only once a resolver in `working` is applied.
