@@ -156,7 +156,7 @@ fn driver(f: &Facts) -> Option<DoctorCheck> {
             ErrorCode::WdBusy,
             format!(
                 "Драйвер {} загружен другой программой. Закройте её или остановите WinDivert \
-                 ярлыком «Iolit — остановить WinDivert», затем включите обход.",
+                 «Iolit — остановить WinDivert» из меню «Пуск», затем включите обход.",
                 foreign.join(", ")
             ),
         )
@@ -166,7 +166,8 @@ fn driver(f: &Facts) -> Option<DoctorCheck> {
             ErrorCode::WdDisabled,
             format!(
                 "Служба драйвера {} отключена в Windows, поэтому обход не запускается. \
-                 Нажмите ярлык «Iolit — остановить WinDivert» и включите обход.",
+                 Откройте меню «Пуск», запустите «Iolit — остановить WinDivert» и включите \
+                 обход. Не помогло — перезагрузите компьютер.",
                 disabled.join(", ")
             ),
         )
