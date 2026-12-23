@@ -1,5 +1,5 @@
 //! Following a check or a strategy search while the service runs it: the
-//! turning logo with the stage, progress and the latest checks.
+//! animated crystal with the stage, progress and the latest checks.
 use crate::art;
 use crate::term::{Role, Theme, truncate};
 use crate::view::service_name;
@@ -60,6 +60,40 @@ impl Drop for Cursor {
     }
 }
 
+fn crystal(theme: &Theme, rows: usize, seconds: f32) -> Vec<String> {
+    art::logo(theme, rows, Some(seconds * 0.55))
+}
+
+/// Show the real progress animation without connecting to the daemon.
+pub async fn preview(theme: &Theme) -> Result<()> {
+    let (width, height) = crate::term::size();
+    let rows = ROWS.min(height.saturating_sub(1)).min(width / 2).max(1);
+    if !theme.tty || theme.depth == crate::term::Depth::None {
+        for line in art::logo(theme, rows, None) {
+            let _ = writeln!(std::io::stdout().lock(), "{line}");
+        }
+        return Ok(());
+    }
+
+    // Leave the cursor on the blank line below the frame. This local command
+    // has no operation to cancel, so the terminal can handle Ctrl+C directly.
+    let mut ticker = tokio::time::interval(FRAME);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let started = Instant::now();
+    let mut drawn = 0;
+    loop {
+        ticker.tick().await;
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_secs(6) {
+            break;
+        }
+        Follow::draw(&crystal(theme, rows, elapsed.as_secs_f32()), drawn);
+        drawn = rows;
+    }
+    Follow::draw(&art::logo(theme, rows, None), drawn);
+    Ok(())
+}
+
 impl Follow<'_> {
     pub async fn run(&self) -> Result<Outcome> {
         let animated = self.theme.tty && self.theme.depth != crate::term::Depth::None;
@@ -88,7 +122,7 @@ impl Follow<'_> {
             }
             if animated {
                 let frame = self.frame(&state, started.elapsed(), cancelling);
-                self.draw(&frame, drawn);
+                Self::draw(&frame, drawn);
                 drawn = frame.len();
             } else if state.operation.stage != last_stage {
                 last_stage.clone_from(&state.operation.stage);
@@ -116,7 +150,7 @@ impl Follow<'_> {
         }
     }
 
-    fn draw(&self, frame: &[String], drawn: usize) {
+    fn draw(frame: &[String], drawn: usize) {
         let mut out = String::new();
         if drawn > 0 {
             out.push_str(&format!("\x1b[{drawn}F"));
@@ -153,7 +187,7 @@ impl Follow<'_> {
                 t.paint(Role::Text, &text)
             )];
         }
-        let logo = art::logo(t, ROWS, seconds * 1.7, Some(seconds * 0.55));
+        let logo = crystal(t, ROWS, seconds);
         let room = self
             .columns
             .saturating_sub(2 + art::columns(ROWS) + 4)

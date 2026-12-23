@@ -89,7 +89,7 @@ pub(crate) fn engine_binary(name: &str) -> Result<PathBuf> {
 /// Binds the control socket: folder `root:iolit 0750`, socket `0660`. Without
 /// the group only root may connect.
 fn bind_socket() -> Result<UnixListener> {
-    let socket = Path::new(zapret_core::UNIX_SOCKET);
+    let socket = Path::new(zapret_core::unix_socket());
     let folder = socket.parent().context("Нет папки сокета")?;
     fs::create_dir_all(folder)?;
     let gid = fs::read_to_string("/etc/group")
@@ -136,7 +136,7 @@ pub fn cleanup() -> Result<()> {
     if euid()? != 0 {
         bail!("Очистка службы требует root");
     }
-    let data = Path::new(zapret_core::UNIX_DATA);
+    let data = Path::new(zapret_core::unix_data());
     if !data.exists() {
         return Ok(());
     }
@@ -154,7 +154,7 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
     let _ = web;
     // Executable paths come only from the installed program folder.
     let install = install_dir()?;
-    let data = PathBuf::from(zapret_core::UNIX_DATA);
+    let data = PathBuf::from(zapret_core::unix_data());
     fs::create_dir_all(&data)?;
     // Settings, user domains and the Telegram proxy secret: root only.
     fs::set_permissions(&data, fs::Permissions::from_mode(0o700))?;
@@ -289,7 +289,7 @@ async fn run(mut shutdown: watch::Receiver<bool>, web: bool) -> Result<()> {
         };
         tokio::spawn(super::serve::client(daemon.clone(), stream));
     }
-    let _ = fs::remove_file(zapret_core::UNIX_SOCKET);
+    let _ = fs::remove_file(zapret_core::unix_socket());
     super::serve::shutdown(&daemon, &operations).await
 }
 

@@ -122,6 +122,29 @@ export function surfaceTokens(bg: string): Record<string, string> {
   };
 }
 
+/** Keep the chosen fill exact and adapt the text and switch to it. */
+export function primaryTokens(primary: string): Record<string, string> {
+  const darkInk = contrast(primary, '#000000') > contrast(primary, '#ffffff');
+  const ink = darkInk ? '#000000' : '#ffffff';
+  const shade = darkInk ? '#ffffff' : '#000000';
+  let secondary = ink;
+  for (let percent = 68; percent < 100; percent += 4) {
+    const candidate = mix(primary, ink, percent / 100);
+    if (contrast(candidate, primary) >= 4.5) {
+      secondary = candidate;
+      break;
+    }
+  }
+  return {
+    '--brand': primary,
+    '--on-brand': ink,
+    '--on-brand-2': secondary,
+    '--brand-track': mix(primary, shade, 0.78),
+    '--brand-track-edge': alpha(ink, 0.2),
+    '--brand-hover': mix(primary, shade, 0.12),
+  };
+}
+
 /** Accent tokens: the fill, readable text in that colour, soft tint, text on the fill. */
 export function accentTokens(accent: string, bg: string): Record<string, string> {
   return {

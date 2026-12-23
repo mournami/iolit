@@ -2,7 +2,8 @@
  * Colours, font and title-bar icon chosen by the user. Like the theme, stored
  * only in this window's local storage and never sent anywhere.
  */
-import { accentTokens, isLight, normalizeHex, surfaceTokens } from './color';
+import { accentTokens, isLight, normalizeHex, primaryTokens, surfaceTokens } from './color';
+import { DEFAULT_PRIMARY } from './crystal';
 
 export const FONTS = [
   { id: 'fixel', label: 'Fixel', stack: "'Fixel Text'", note: 'По умолчанию' },
@@ -18,24 +19,27 @@ export type FontId = (typeof FONTS)[number]['id'];
 
 /** Default colours of the dark theme; the light theme keeps its own. */
 export const DEFAULT_BG = '#000000';
-export const DEFAULT_ACCENT = '#32216b';
+export { DEFAULT_PRIMARY };
+export const DEFAULT_ACCENT = DEFAULT_PRIMARY;
 
 /** The icon is stored as a square PNG of this size. */
 export const ICON_SIZE = 256;
 
-type Saved = { bg: string | null; accent: string | null; font: FontId; icon: string | null };
+type Saved = { bg: string | null; primary: string | null; accent: string | null; font: FontId; icon: string | null };
 const KEY = 'zapret-appearance';
 const TOKENS = [
   ...Object.keys(surfaceTokens(DEFAULT_BG)),
+  ...Object.keys(primaryTokens(DEFAULT_PRIMARY)),
   ...Object.keys(accentTokens(DEFAULT_ACCENT, DEFAULT_BG)),
 ];
 
 function load(): Saved {
-  const empty: Saved = { bg: null, accent: null, font: 'fixel', icon: null };
+  const empty: Saved = { bg: null, primary: null, accent: null, font: 'fixel', icon: null };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
       bg: typeof raw.bg === 'string' ? normalizeHex(raw.bg) : null,
+      primary: typeof raw.primary === 'string' ? normalizeHex(raw.primary) : null,
       accent: typeof raw.accent === 'string' ? normalizeHex(raw.accent) : null,
       font: FONTS.some((f) => f.id === raw.font) ? raw.font : 'fixel',
       icon: typeof raw.icon === 'string' && raw.icon.startsWith('data:image/png;base64,') ? raw.icon : null,
@@ -48,6 +52,7 @@ function load(): Saved {
 class Appearance {
   #saved = load();
   bg = $state<string | null>(this.#saved.bg);
+  primary = $state<string | null>(this.#saved.primary);
   accent = $state<string | null>(this.#saved.accent);
   font = $state<FontId>(this.#saved.font);
   icon = $state<string | null>(this.#saved.icon);
@@ -55,7 +60,7 @@ class Appearance {
   storageError = $state('');
 
   get custom() {
-    return !!(this.bg || this.accent || this.font !== 'fixel' || this.icon);
+    return !!(this.bg || this.primary || this.accent || this.font !== 'fixel' || this.icon);
   }
 
   /** Background the accent is shown on: the custom one or the theme's. */
@@ -73,6 +78,8 @@ class Appearance {
     const root = document.documentElement.style;
     for (const name of TOKENS) root.removeProperty(name);
     if (this.bg) for (const [k, v] of Object.entries(surfaceTokens(this.bg))) root.setProperty(k, v);
+    if (this.primary && this.primary !== DEFAULT_PRIMARY)
+      for (const [k, v] of Object.entries(primaryTokens(this.primary))) root.setProperty(k, v);
     if (this.accent)
       for (const [k, v] of Object.entries(accentTokens(this.accent, this.surface(theme)))) root.setProperty(k, v);
     const font = FONTS.find((f) => f.id === this.font) ?? FONTS[0];
@@ -82,6 +89,10 @@ class Appearance {
 
   setBg = (hex: string | null) => {
     this.bg = hex;
+    this.#save();
+  };
+  setPrimary = (hex: string | null) => {
+    this.primary = hex;
     this.#save();
   };
   setAccent = (hex: string | null) => {
@@ -101,7 +112,7 @@ class Appearance {
     }
   };
   reset = () => {
-    this.bg = this.accent = this.icon = null;
+    this.bg = this.primary = this.accent = this.icon = null;
     this.font = 'fixel';
     this.#save();
   };
@@ -109,7 +120,7 @@ class Appearance {
   #save(): boolean {
     this.storageError = '';
     try {
-      localStorage.setItem(KEY, JSON.stringify({ bg: this.bg, accent: this.accent, font: this.font, icon: this.icon }));
+      localStorage.setItem(KEY, JSON.stringify({ bg: this.bg, primary: this.primary, accent: this.accent, font: this.font, icon: this.icon }));
       return true;
     } catch {
       return false;

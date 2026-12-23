@@ -19,7 +19,13 @@ use zapret_core::{Capabilities, Strategy, nfqws};
 
 mod recovery;
 
-const ENGINE_DATA: &str = "/run/iolit-nfqws";
+fn engine_data() -> &'static str {
+    if zapret_core::entware() {
+        "/opt/var/run/iolit-nfqws"
+    } else {
+        "/run/iolit-nfqws"
+    }
+}
 
 #[derive(Default)]
 pub struct Nfqws {
@@ -153,19 +159,19 @@ fn sync_domains(data: &Path) -> Result<()> {
         .nth(3)
         .context("Нет группы nobody")?
         .parse()?;
-    fs::create_dir_all(ENGINE_DATA)?;
-    chown(ENGINE_DATA, Some(0), Some(gid))?;
-    fs::set_permissions(ENGINE_DATA, fs::Permissions::from_mode(0o750))?;
+    fs::create_dir_all(engine_data())?;
+    chown(engine_data(), Some(0), Some(gid))?;
+    fs::set_permissions(engine_data(), fs::Permissions::from_mode(0o750))?;
     let contents = match fs::read(data.join("user-domains.txt")) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e.into()),
     };
-    let fresh = Path::new(ENGINE_DATA).join("user-domains.new");
+    let fresh = Path::new(engine_data()).join("user-domains.new");
     fs::write(&fresh, contents)?;
     chown(&fresh, Some(0), Some(gid))?;
     fs::set_permissions(&fresh, fs::Permissions::from_mode(0o640))?;
-    fs::rename(fresh, Path::new(ENGINE_DATA).join("user-domains.txt"))?;
+    fs::rename(fresh, Path::new(engine_data()).join("user-domains.txt"))?;
     Ok(())
 }
 
@@ -210,7 +216,7 @@ impl Engine for Nfqws {
         let profile = nfqws::translate(
             strategy,
             root.to_str().context("Некорректный путь набора")?,
-            ENGINE_DATA,
+            engine_data(),
         )?;
         self.stop()?;
         sync_domains(data)?;

@@ -28,7 +28,7 @@
   const dnsLine = $derived(
     !dns?.supported
       ? web
-        ? 'Настраивается в самом OpenWrt'
+        ? 'Настраивается на роутере'
         : app.service?.platform === 'linux'
           ? 'Настраивается в подключении или systemd-resolved'
           : app.service?.platform === 'macos'

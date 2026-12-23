@@ -37,6 +37,7 @@ fn say(line: impl std::fmt::Display) {
 enum Request {
     Help(Option<String>),
     Version,
+    Preview,
     Explain(Option<String>),
     Web,
     /// The completion script for a shell.
@@ -155,6 +156,7 @@ fn parse(args: &[String]) -> Result<(Request, Flags)> {
         ["explain" | "codes"] => Request::Explain(None),
         ["explain", code] => Request::Explain(Some((*code).into())),
         ["web"] => Request::Web,
+        ["preview"] => Request::Preview,
         ["completions", shell] if completions::script(shell).is_some() => {
             Request::Completions((*shell).into())
         }
@@ -414,7 +416,7 @@ async fn after(action: Action, screen: &Screen<'_>) -> Result<()> {
 /// Links to the router's web interface, one per home network address. The
 /// token goes in the fragment, which the browser never sends to the server.
 fn web_links() -> Result<Vec<String>> {
-    let token_file = std::path::Path::new(zapret_core::LINUX_DATA).join(zapret_core::WEB_TOKEN);
+    let token_file = std::path::Path::new(zapret_core::unix_data()).join(zapret_core::WEB_TOKEN);
     let token = std::fs::read_to_string(&token_file)
         .context("Веб-интерфейс не запущен или нет прав: запустите от root на роутере")?;
     let output = std::process::Command::new("ip")
@@ -456,6 +458,8 @@ async fn handle(request: Request, flags: &Flags, screen: &Screen<'_>) -> Result<
             Some(command) => print(help::command(t, screen.columns, command)),
             None => bail!("Нет такой команды: «{topic}». Все команды: iolitctl help"),
         },
+        Request::Preview if flags.json => bail!("Предпросмотр доступен без --json"),
+        Request::Preview => live::preview(t).await?,
         Request::Version => say(format!("iolitctl {}", zapret_core::VERSION)),
         Request::Explain(None) if flags.json => {
             let codes: Vec<Value> = ErrorCode::ALL.into_iter().map(explained).collect();
@@ -571,6 +575,7 @@ mod tests {
     #[test]
     fn commands_parse_and_keep_their_wire_form() {
         let request = |line: &str| parse(&words(line)).unwrap().0;
+        assert_eq!(request("preview"), Request::Preview);
         assert_eq!(action("on --json"), Action::On);
         assert_eq!(request("help select"), Request::Help(Some("select".into())));
         assert_eq!(

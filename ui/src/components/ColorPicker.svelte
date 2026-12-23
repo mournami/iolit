@@ -79,9 +79,11 @@
     set({ ...hsv, h: (hsv.h + m + 360) % 360 });
   }
 
-  function typed() {
+  function typed(final = false) {
+    // Don't expand the first three digits in the middle of typing #rrggbb.
+    if (!final && hexText.trim().replace(/^#/, '').length !== 6) return;
     const hex = normalizeHex(hexText);
-    if (hex) onchange(hex);
+    if (hex && hex !== current) onchange(hex);
   }
 
   async function pick() {
@@ -172,7 +174,11 @@
               hexText = (e.currentTarget as HTMLInputElement).value;
               typed();
             }}
-            onblur={() => (hexText = current.toUpperCase())}
+            onblur={() => {
+              typed(true);
+              hexText = current.toUpperCase();
+            }}
+            onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
           />
         </label>
         {#if eyeDropper}
@@ -199,7 +205,7 @@
       </div>
 
       {#if lowContrast}
-        <p class="warn"><Icon name="alert" size={14} />Почти сливается с фоном, кнопки будет плохо видно</p>
+        <p class="warn"><Icon name="alert" size={14} />Выбранный цвет почти сливается с фоном</p>
       {/if}
     </div>
   {/if}

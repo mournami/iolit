@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="320 304 640 640">
+  <defs>
+    <clipPath id="gem">
+      <path d="M732 343.4 C757.8 338.9 780 349.5 793.4 372 L880.5 518 C884.9 525.4 886.7 533.2 885.5 542 L867.4 682 Q865 703 848.5 718 C812 754 787 798 766 846 Q751 881 716 884 L597 905 Q576 909.7 561 896 L429 785 Q410 771 407.5 747 L393.6 627 Q391.8 616 394.7 603 Q408 539 431 479 Q433 473 439 469 Q500 416 560 381 C571 374.6 578.6 370.2 591 368 Z"/>
+    </clipPath>
+    <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="465" y1="449" x2="562" y2="844">
+      <stop stop-color="#e6dfff"/>
+      <stop offset=".23" stop-color="#c1b2ff"/>
+      <stop offset=".60" stop-color="#a088ff"/>
+      <stop offset="1" stop-color="#5d49c6"/>
+    </linearGradient>
+    <linearGradient id="bottom" gradientUnits="userSpaceOnUse" x1="691" y1="762" x2="720" y2="880">
+      <stop stop-color="#5842c0"/>
+      <stop offset=".54" stop-color="#6148c9"/>
+      <stop offset="1" stop-color="#614ac8"/>
+    </linearGradient>
+    <linearGradient id="center" gradientUnits="userSpaceOnUse" x1="488" y1="448" x2="746" y2="785">
+      <stop stop-color="#dad0ff"/>
+      <stop offset=".17" stop-color="#d4caff"/>
+      <stop offset=".45" stop-color="#b39dfd"/>
+      <stop offset=".73" stop-color="#7e66e2"/>
+      <stop offset="1" stop-color="#5c45c3"/>
+    </linearGradient>
+    <linearGradient id="right" gradientUnits="userSpaceOnUse" x1="628" y1="386" x2="863" y2="682">
+      <stop stop-color="#e5d8ff"/>
+      <stop offset=".2" stop-color="#e7d8ff"/>
+      <stop offset=".49" stop-color="#ab90fb"/>
+      <stop offset=".76" stop-color="#9077ee"/>
+      <stop offset="1" stop-color="#6850ca"/>
+    </linearGradient>
+    <linearGradient id="top" gradientUnits="userSpaceOnUse" x1="650" y1="340" x2="878" y2="526">
+      <stop stop-color="#f4e3ff"/>
+      <stop offset=".46" stop-color="#edccfa"/>
+      <stop offset="1" stop-color="#cd94e9"/>
+    </linearGradient>
+    <radialGradient id="light" gradientTransform="matrix(175 -132 48 64 655 436)" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+      <stop stop-color="#ffefff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#f7e9ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="seam" gradientUnits="userSpaceOnUse" x1="523" y1="539" x2="603" y2="808">
+      <stop stop-color="#ffffff" stop-opacity=".81"/>
+      <stop offset=".56" stop-color="#ffedfc" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="arc" gradientUnits="userSpaceOnUse" x1="594" y1="420" x2="830" y2="699">
+      <stop stop-color="#ffffff" stop-opacity=".72"/>
+      <stop offset=".5" stop-color="#fff3ff" stop-opacity=".67"/>
+      <stop offset=".8" stop-color="#ffe8ff" stop-opacity=".02"/>
+      <stop offset="1" stop-color="#ffedff" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="642" y1="364" x2="886" y2="526">
+      <stop stop-color="#ffffff" stop-opacity=".76"/>
+      <stop offset="1" stop-color="#ffe2f4" stop-opacity=".32"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#gem)">
+    <path fill="url(#base)" d="M380 326H900V920H380Z"/>
+    <path fill="url(#bottom)" d="M604 824 Q611 862 602 919 H902 V673 L862 702 Q753 785 604 824Z"/>
+    <path fill="url(#center)" d="M478 435 C471 515 483 592 518 671 S590 759 604 824 Q753 785 862 702 L903 341 L493 320Z"/>
+    <path fill="url(#right)" d="M574 367 C628 571 687 633 864 702 L912 333 H571Z"/>
+    <path fill="url(#top)" d="M634 355 C700 424 790 486 889 529 L898 312 H626Z"/>
+    <path fill="url(#light)" d="M380 326H900V920H380Z"/>
+    <g fill="none" stroke-width="2.85">
+      <path stroke="url(#seam)" d="M478 435 C471 515 483 592 518 671 S590 759 604 824"/>
+      <path stroke="url(#arc)" d="M574 367 C628 571 687 633 864 702"/>
+      <path stroke="url(#rim)" d="M634 355 C700 424 790 486 889 529"/>
+    </g>
+  </g>
+</svg>

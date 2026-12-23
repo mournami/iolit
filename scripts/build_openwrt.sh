@@ -49,6 +49,8 @@ cp -R licenses "$root/"
 cp contracts/golden/flowseal-2.0.0/LICENSE-flowseal.txt "$root/licenses/"
 cp packaging/openwrt/install.sh "$root/"
 cp packaging/openwrt/iolit.init "$root/init/"
+# The same static Linux binaries support an alternate /opt-only layout.
+printf '1\n' > "$root/init/opt-paths-v1"
 chmod 755 "$root/install.sh" "$root/init/iolit.init"
 printf '%s\n' "$uname_arch" > "$root/ARCH"
 printf '%s\n' "$version" > "$root/VERSION"

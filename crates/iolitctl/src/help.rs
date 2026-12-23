@@ -235,6 +235,14 @@ pub const GROUPS: &[Group] = &[
                 examples: &[("iolitctl web", "ссылка")],
             },
             Command {
+                name: "preview",
+                usage: "preview",
+                short: "Показать анимацию кристалла",
+                long: "Шесть секунд показывает кристалл, как при проверке соединений. Служба не нужна. \
+                       Ctrl+C завершает просмотр. Без цвета или при выводе в файл виден один кадр.",
+                examples: &[("iolitctl preview", "посмотреть анимацию")],
+            },
+            Command {
                 name: "completions",
                 usage: "completions <shell>",
                 short: "Дополнение команд по Tab в bash, zsh и fish",
@@ -283,7 +291,7 @@ fn header(theme: &Theme, lines: &[String]) -> Vec<String> {
         return lines.iter().map(|l| format!("  {l}")).collect();
     }
     let rows = 11;
-    let logo = art::logo(theme, rows, 0.0, None);
+    let logo = art::logo(theme, rows, None);
     let top = (rows - lines.len().min(rows)) / 2;
     logo.into_iter()
         .enumerate()
@@ -414,8 +422,8 @@ pub fn command(theme: &Theme, columns: usize, command: &Command) -> Vec<String> 
         ));
     }
     out.push(String::new());
-    // A completion script is already text for a shell.
-    if command.name != "completions" {
+    // Shell scripts and terminal animations have no JSON output.
+    if !matches!(command.name, "completions" | "preview") {
         out.push(format!(
             "  {}",
             t.paint(

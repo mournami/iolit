@@ -9,7 +9,7 @@ export interface Transport {
 
 export const tauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 /** `npm run dev` with `?demo`: plausible data instead of the service. Never in a build. */
-const demo = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
+export const demo = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
 /**
  * The router's web interface: this page was served by `zapretd --web`. Only
  * a release build in a plain browser; development stays on `?demo`.

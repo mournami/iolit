@@ -2,7 +2,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, native, web, type Command } from './api';
 import type { BundleStatus, DoctorCheck, DoctorResult, Snapshot } from './types';
 
-export type Page = 'overview' | 'settings';
+export type Page = 'overview' | 'settings' | 'router';
 
 /** How long a service that just answered may stay silent before it counts as missing. */
 const RECONNECT_GRACE_MS = 10_000;
@@ -21,6 +21,14 @@ class AppState {
   /** True after the first snapshot request finished, successfully or not. */
   loaded = $state(false);
   error = $state('');
+  connectionError = $state('');
+  get visibleError() {
+    return this.connectionError || this.error;
+  }
+  dismissError = () => {
+    this.error = '';
+    this.connectionError = '';
+  };
   notice = $state('');
   pending = $state<Pending>(null);
   domainBusy = $state(false);
@@ -63,6 +71,7 @@ class AppState {
     try {
       const wasBusy = !!this.data?.operation.busy;
       const next = await api<Snapshot>('snapshot');
+      this.connectionError = '';
       // A restart takes a few seconds: do not offer to install the service meanwhile.
       if (this.installed && !next.service.installed) this.#lostAt ??= Date.now();
       else this.#lostAt = null;
@@ -71,7 +80,7 @@ class AppState {
       this.data = next;
       if (wasBusy && !this.data.operation.busy && this.data.operation.results.length) this.checkedAt = new Date();
     } catch (e) {
-      this.error = String(e);
+      this.connectionError = String(e);
     } finally {
       this.#refreshing = false;
       this.loaded = true;
