@@ -72,7 +72,7 @@
     if (!checked.length) return 'Проверка покажет, какие соединения проходят в вашей сети';
     const n = checked.length;
     if (!failed) return `${n === 1 ? 'Проверка пройдена' : `Все ${n} ${plural(n, 'проверка', 'проверки', 'проверок')} пройдены`}${at}`;
-    return `${failed} из ${n} ${plural(n, 'проверки', 'проверок', 'проверок')} не прошли${at}`;
+    return `${failed} из ${n} ${plural(n, 'проверки', 'проверок', 'проверок')} ${plural(failed, 'не прошла', 'не прошли', 'не прошли')}${at}`;
   });
   const dnsWarning = $derived(results.some((r) => r.ok && r.warning));
   const secureDns = $derived(service?.secure_dns);

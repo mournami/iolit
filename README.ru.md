@@ -8,7 +8,7 @@
 
 [**Скачать**](https://github.com/mournami/iolit/releases/latest) · [Роутеры и ТВ](#роутеры-и-телевизоры) · [Терминал](#iolitctl) · [Помощь](#если-не-работает)
 
-[English](README.md) · Русский
+[English](README.md) · Русский · [Telegram](https://t.me/iolitdev)
 
 </div>
 
@@ -249,6 +249,13 @@ iolit.darwinModules.default
 
 Если ничего не помогло, сохрани отчёт («Подробности» на главной → «Сохранить
 отчёт») и приложи его к [issue](https://github.com/mournami/iolit/issues).
+
+## Поддержка
+
+Что-то не работает, есть вопрос или идея? Напиши нам в телеграм-канал
+[@iolitdev](https://t.me/iolitdev) или создай
+[issue](https://github.com/mournami/iolit/issues). Если это поломка, приложи
+файл отчёта: IP-адреса и твои домены в нём скрыты.
 
 ## Прокси для Telegram
 

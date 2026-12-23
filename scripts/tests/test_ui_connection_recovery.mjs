@@ -21,7 +21,7 @@ try {
   await fs.writeFile(path.join(dir, 'dialog.mjs'), 'export const save = async () => null;');
   await fs.writeFile(path.join(dir, 'api.mjs'), `
     export const native = true, web = true;
-    export const mock = { error: null, reply: { operation: { busy: false, results: [] } } };
+    export const mock = { error: null, reply: { service: { installed: true }, operation: { busy: false, results: [] } } };
     export async function api() { if (mock.error) throw mock.error; return mock.reply; }
   `);
   const { mock } = await import(pathToFileURL(path.join(dir, 'api.mjs')).href);
@@ -47,6 +47,45 @@ try {
   assert.equal(app.visibleError, 'Router unavailable');
   app.dismissError();
   assert.equal(app.visibleError, '');
+
+  // The host can report a temporarily missing service during a restart.
+  const realNow = Date.now;
+  let now = 100_000;
+  Date.now = () => now;
+  try {
+    const running = mock.reply;
+    const missing = { ...running, service: { installed: false } };
+    app.error = 'Action failed';
+    mock.error = 'Host offline';
+    await app.refresh();
+    assert.equal(app.visibleError, 'Host offline');
+    mock.error = null;
+    mock.reply = missing;
+    await app.refresh();
+    assert.equal(app.reconnecting, true);
+    assert.equal(app.installed, true);
+    assert.equal(app.visibleError, 'Action failed', 'a response clears only the transport error');
+    now += 9_999;
+    await app.refresh();
+    assert.equal(app.reconnecting, true);
+    mock.reply = running;
+    await app.refresh();
+    assert.equal(app.reconnecting, false);
+    assert.equal(app.installed, true);
+
+    // A second outage gets a new grace period, then exposes the missing state.
+    now += 1;
+    mock.reply = missing;
+    await app.refresh();
+    assert.equal(app.reconnecting, true);
+    now += 10_000;
+    await app.refresh();
+    assert.equal(app.reconnecting, false);
+    assert.equal(app.installed, false);
+    assert.equal(app.visibleError, 'Action failed');
+  } finally {
+    Date.now = realNow;
+  }
   console.log('Connection recovery and action-error preservation: OK');
 } finally {
   await fs.rm(dir, { recursive: true, force: true });

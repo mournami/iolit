@@ -8,7 +8,7 @@
 
 [**Download**](https://github.com/mournami/iolit/releases/latest) · [Routers and TV](#routers-and-tvs) · [Terminal](#iolitctl) · [Help](#troubleshooting)
 
-English · [Русский](README.ru.md)
+English · [Русский](README.ru.md) · [Telegram](https://t.me/iolitdev)
 
 </div>
 
@@ -249,6 +249,13 @@ Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS
 If nothing here helped, save the report («Подробности» on the main page →
 «Сохранить отчёт») and attach it to an
 [issue](https://github.com/mournami/iolit/issues).
+
+## Support
+
+Something does not work, or you have a question or an idea? Write to us in the
+Telegram channel [@iolitdev](https://t.me/iolitdev) or open an
+[issue](https://github.com/mournami/iolit/issues). For a bug, attach the report
+file: it hides your IP addresses and domains.
 
 ## Telegram proxy
 
