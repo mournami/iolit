@@ -7,5 +7,12 @@ contracts/*.schema.json text eol=lf
 ui/src/generated/*.ts text eol=lf
 scripts/prepare_engines.py text eol=lf
 scripts/*.sh text eol=lf
+# Embedded scripts are executed by OpenWrt even when built on Windows.
+crates/iolit-router/src/*.sh text eol=lf
 # Vendored upstream files are checked against pinned hashes: keep their bytes.
 resources/zapret2/*.lua -text
+# The terminal crystal is a raw RGBA buffer. Keep the SVG source and exports in sync.
+crates/iolitctl/src/crystal.rgba binary
+ui/src/assets/crystal.svg text eol=lf
+resources/icon*.svg text eol=lf
+scripts/logo-lab/*.sh text eol=lf

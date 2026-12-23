@@ -83,11 +83,13 @@
     if (!img) return;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
+    // Pointer coordinates are in viewport pixels, the crop box in layout pixels.
+    const ratio = VIEW / el.getBoundingClientRect().width;
     let last = { x: e.clientX, y: e.clientY };
     dragging = true;
     el.onpointermove = (ev) => {
-      x += ev.clientX - last.x;
-      y += ev.clientY - last.y;
+      x += (ev.clientX - last.x) * ratio;
+      y += (ev.clientY - last.y) * ratio;
       last = { x: ev.clientX, y: ev.clientY };
       clamp();
     };
@@ -217,7 +219,7 @@
           <span>iolit</span>
         </div>
         <canvas bind:this={preview} class="ic-big"></canvas>
-        <p class="hint">Сохраняется квадрат {ICON_SIZE}×{ICON_SIZE}. Углы скругляются, как у стандартного значка.</p>
+        <p class="hint">Сохраняется квадрат {ICON_SIZE}×{ICON_SIZE}. Углы будут скруглены.</p>
       </div>
     </div>
 

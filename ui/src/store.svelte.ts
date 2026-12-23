@@ -2,7 +2,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, native, web, type Command } from './api';
 import type { BundleStatus, DoctorCheck, DoctorResult, Snapshot } from './types';
 
-export type Page = 'overview' | 'settings';
+export type Page = 'overview' | 'settings' | 'router';
 
 /** Command currently waiting for the service, used to word the busy state. */
 type Pending = 'enable' | 'disable' | 'strategy' | 'youtube' | 'auto' | 'install' | 'diagnose' | 'select' | 'cancel' | 'doctor' | 'dns' | 'update' | 'telegram' | null;
@@ -18,6 +18,14 @@ class AppState {
   /** True after the first snapshot request finished, successfully or not. */
   loaded = $state(false);
   error = $state('');
+  connectionError = $state('');
+  get visibleError() {
+    return this.connectionError || this.error;
+  }
+  dismissError = () => {
+    this.error = '';
+    this.connectionError = '';
+  };
   notice = $state('');
   pending = $state<Pending>(null);
   domainBusy = $state(false);
@@ -57,9 +65,10 @@ class AppState {
     try {
       const wasBusy = !!this.data?.operation.busy;
       this.data = await api<Snapshot>('snapshot');
+      this.connectionError = '';
       if (wasBusy && !this.data.operation.busy && this.data.operation.results.length) this.checkedAt = new Date();
     } catch (e) {
-      this.error = String(e);
+      this.connectionError = String(e);
     } finally {
       this.#refreshing = false;
       this.loaded = true;

@@ -66,6 +66,29 @@ pub const UNIX_DATA: &str = LINUX_DATA;
 pub const UNIX_GROUP: &str = LINUX_GROUP;
 #[cfg(not(target_os = "macos"))]
 pub const UNIX_BUNDLES: &str = LINUX_BUNDLES;
+/// Entware runs from a writable /opt on routers with a read-only root.
+/// Only the service init script and its matching CLI opt into this layout.
+pub fn entware() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("IOLIT_ENTWARE").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+pub fn unix_data() -> &'static str {
+    if entware() {
+        "/opt/etc/iolit"
+    } else {
+        UNIX_DATA
+    }
+}
+
+pub fn unix_socket() -> &'static str {
+    if entware() {
+        "/opt/var/run/iolit/iolit.sock"
+    } else {
+        UNIX_SOCKET
+    }
+}
+
 /// The top folder of this platform's strategy bundle.
 #[cfg(not(target_os = "macos"))]
 pub const UNIX_PLATFORM: &str = "linux";

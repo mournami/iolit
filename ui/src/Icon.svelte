@@ -3,6 +3,8 @@
   let { name = 'info', size = 16, stroke = 1.5 }: { name?: string; size?: number; stroke?: number } = $props();
 
   const icons: Record<string, string> = {
+    external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    router: '<rect x="2.25" y="12.75" width="19.5" height="7.5" rx="2"/><path d="M6.75 16.5h.01M11.25 16.5h.01M17.25 12.75v-3M14.2 7.5a4.5 4.5 0 0 1 6.1 0M11.9 5a8 8 0 0 1 10.7 0"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     pipette: '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>',
     image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',

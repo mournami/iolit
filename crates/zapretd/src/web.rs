@@ -122,13 +122,13 @@ pub(crate) fn same_origin(head: &Head) -> bool {
 pub(crate) fn allowed(command: &DaemonCommand) -> Result<()> {
     match command {
         DaemonCommand::UpdateApp | DaemonCommand::CheckAppUpdate { .. } => {
-            bail!("Iolit на роутере обновляется архивом: install.sh")
+            bail!("Чтобы обновить Iolit, откройте вкладку «Роутер» на компьютере")
         }
         DaemonCommand::SetTelegramProxy { .. } => {
             bail!("Прокси для Telegram на роутере пока не поддерживается")
         }
         DaemonCommand::SetSecureDns { .. } => {
-            bail!("Защищённый DNS на роутере настраивается в самом OpenWrt")
+            bail!("Защищённый DNS настраивается в панели роутера")
         }
         _ => Ok(()),
     }

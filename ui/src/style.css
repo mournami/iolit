@@ -1,15 +1,14 @@
-/*
-  Iolit. Black and neutral greys; the brand colour #32216B (iolite) marks
-  only what matters: the bypass card, the main button, the switch. Green
-  only means "works", red "not confirmed / error", amber a warning.
-*/
+/* The bypass panel and action accents have independent user overrides. */
+:root {
+  --brand: #32216b;
+  --brand-track: #0b0718;
+  --brand-hover: #3f2a88;
+  --on-brand: #f4f1ff;
+  --on-brand-2: rgb(244 241 255 / 0.68);
+}
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --brand: #32216b;
-  --brand-on: #3f2a88;
-  --on-brand: #f4f1ff;
-  --on-brand-2: rgb(244 241 255 / 0.68);
   --bg: #000000;
   --panel: #0f0f11;
   --raise: #161618;
@@ -36,11 +35,6 @@
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --brand: #32216b;
-  --brand-on: #3f2a88;
-  --on-brand: #f4f1ff;
-  --on-brand-2: rgb(244 241 255 / 0.68);
-  /* Neutral greys like the dark theme; only the accent is violet. */
   --bg: #f7f7f8;
   --panel: #eeeef0;
   --raise: #ffffff;
@@ -90,6 +84,7 @@
 
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; overflow: hidden; }
+#app { height: var(--window-height, 100%); }
 body { margin: 0; background: var(--bg); overflow: hidden; }
 h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
 button, input, select { font: inherit; color: inherit; }
@@ -121,7 +116,7 @@ svg { flex-shrink: 0; }
 }
 [data-native-scrollbars]::-webkit-scrollbar-thumb:hover,
 [data-native-scrollbars]::-webkit-scrollbar-thumb:active {
-  background-color: var(--brand);
+  background-color: var(--g);
   border-width: 3px;
 }
 
@@ -146,7 +141,7 @@ svg { flex-shrink: 0; }
 }
 .os-theme-iolit .os-scrollbar-handle:is(:hover, :active)::after {
   inset: 3px;
-  background-color: var(--brand);
+  background-color: var(--g);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -160,6 +155,18 @@ svg { flex-shrink: 0; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Shared desktop grid for Settings and Router. */
+.page-columns {
+  --control-width: 262px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px 5%;
+}
+@media (max-width: 1000px) {
+  .page-columns { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Pages */

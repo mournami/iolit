@@ -43,7 +43,7 @@ jobs:
             *) echo "::error::«Desktop build and checks» на этом коммите ещё идёт. Запустите выпуск, когда он закончится: ${run##* }"; exit 1 ;;
           esac
           echo "run_id=$(jq -r '.workflow_runs[0].id' <<< "$response")" >> "$GITHUB_OUTPUT"
-      - name: Download the checked Linux GUI archive
+      - name: Download desktop and router archives from the checked commit
         shell: bash
         env:
           CHECKED_RUN_ID: ${{ steps.checks.outputs.run_id }}
@@ -53,6 +53,8 @@ jobs:
             --name Iolit-Linux-x86_64-DEVELOPMENT --dir work/linux-release
           gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name Iolit-macOS-arm64-DEVELOPMENT --dir work/macos-release
+          gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name Iolit-OpenWrt-DEVELOPMENT --dir work/router-input
       - name: Require the signing key
         shell: bash
         env:
@@ -126,6 +128,8 @@ jobs:
           mac_app="Iolit-$version-macos-arm64.zip"
           test -s "work/macos-release/$mac_app"
           cp "work/macos-release/$mac_app" "work/public/$mac_app"
+      - name: Build router manifest signer
+        run: cargo build --locked -p iolit-router --example sign_router
       - name: Sign and publish
         shell: bash
         env:
@@ -139,6 +143,34 @@ jobs:
             echo "::error::Секрет BUNDLE_SIGNING_KEY не соответствует resources/bundle-public-key.txt"
             exit 1
           fi
+          # Only sign ARM packages made by the checked build at this SHA.
+          # The desktop verifies the signature, version, CPU and contents.
+          version=$(node -p 'require("./package.json").version')
+          for arch in aarch64 armv7; do
+            target/debug/examples/sign_router.exe \
+              "work/router-input/iolit-openwrt-$arch-development.tar.gz" work/router-release
+          done
+          for arch in aarch64 armv7l; do
+            test -s "work/router-release/router-$arch.json"
+            test -s "work/router-release/iolit-openwrt-$arch-$version.tar.gz"
+          done
+          if ! gh release view router --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create router --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "Iolit · роутеры" \
+              --notes "Служебные файлы для вкладки «Роутер». Откройте её в приложении Iolit на компьютере."
+          fi
+          # Keep previous archives available. Replace manifests only after both uploads.
+          assets=$(gh release view router --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for file in work/router-release/*.tar.gz; do
+            name=${file##*/}
+            if grep -Fqx "$name" <<< "$assets"; then
+              gh release download router --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir work/router-existing
+              cmp "$file" "work/router-existing/$name"
+            else
+              gh release upload router --repo "$GITHUB_REPOSITORY" "$file"
+            fi
+          done
+          gh release upload router --repo "$GITHUB_REPOSITORY" --clobber work/router-release/router-*.json
           mkdir -p work/previous
           previous=()
           if gh release view app --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -217,6 +249,8 @@ jobs:
             echo "Linux: установка из архива, .deb, .rpm и AppImage обновляется кнопкой «Обновить» на главном экране. С версии старее 0.5.6 обновитесь один раз вручную."
             echo
             echo "macOS (Apple Silicon, macOS 13 и новее): скачайте **$mac_app**, распакуйте и перетащите Iolit в «Программы». Приложение не заверено Apple: при первом запуске откройте «Системные настройки» → «Конфиденциальность и безопасность» и нажмите «Всё равно открыть». Службу Iolit установит сам, спросив пароль администратора. Дальше программа обновляется кнопкой «Обновить». Mac-версия в разработке и экспериментальная."
+            echo
+            echo "Для роутера откройте вкладку **Роутер** в приложении на компьютере. Поддерживаются проверки OpenWrt и экспериментальный режим Entware на ARM64 и ARMv7. Для Keenetic и Netcraze нужны установленный Entware и доступ root по SSH. Прошивка остаётся прежней."
             echo
             echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео."
             echo

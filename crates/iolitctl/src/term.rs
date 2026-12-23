@@ -9,12 +9,9 @@ pub type Rgb = (u8, u8, u8);
 /// The brand colour, `--brand` in `ui/src/style.css`.
 pub const BRAND: Rgb = (0x32, 0x21, 0x6b);
 const ON_BRAND: Rgb = (0xf4, 0xf1, 0xff);
-// Facets of the icon crystal, light to deep, and the ring next to it.
-pub const FACET_1: Rgb = (0xc9, 0xbb, 0xff);
-pub const FACET_2: Rgb = (0xa6, 0x91, 0xf6);
-pub const FACET_3: Rgb = (0x8a, 0x73, 0xea);
-pub const FACET_4: Rgb = (0x6a, 0x52, 0xcf);
-pub const RING: Rgb = (0xf1, 0xee, 0xfb);
+// Violet text shades for dark and light backgrounds.
+const FACET_3: Rgb = (0x8a, 0x73, 0xea);
+const FACET_4: Rgb = (0x6a, 0x52, 0xcf);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {

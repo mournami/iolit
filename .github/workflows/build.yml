@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      router_wizard:
+        description: Build standalone test wizards with both OpenWrt archives
+        type: boolean
+        default: false
       macos:
         description: Build the frozen macOS development package (optional)
         type: boolean
@@ -156,8 +160,8 @@ jobs:
             target
           key: ${{ runner.os }}-${{ runner.arch }}-linux-rust-${{ hashFiles('Cargo.lock') }}
       - run: sudo apt-get update && sudo apt-get install -y musl-tools socat nftables python3
-      - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl --all-targets --locked -- -D warnings
-      - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
+      - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl -p iolit-router --all-targets --locked -- -D warnings
+      - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl -p iolit-router --locked
       - run: python3 -m unittest discover -s scripts/tests
       - name: Check installer in isolated root namespaces
         run: sudo sh scripts/check_linux_installer.sh
@@ -291,6 +295,10 @@ jobs:
       # Without it the script falls back to plain cargo, which has no ARM C compiler here.
       - run: command -v cargo-zigbuild
       - run: sh -n packaging/openwrt/install.sh && sh -n packaging/openwrt/iolit.init
+      - name: Test Entware installation, rollback and removal in isolation
+        run: |
+          for f in crates/iolit-router/src/*.sh; do sh -n "$f" || exit 1; done
+          python3 scripts/tests/test_entware.py
       - name: Build both archives and check their binaries
         run: |
           set -eu
@@ -301,6 +309,7 @@ jobs:
             (cd "outputs/$arch/iolit" && sha256sum -c --quiet SHA256SUMS)
             file "outputs/$arch/iolit/bin/zapretd" "outputs/$arch/iolit/bin/iolitctl" "outputs/$arch/iolit/runtime/linux/bin/nfqws2"
             test -f "outputs/$arch/iolit/web/index.html"
+            test -s "outputs/$arch/iolit/init/opt-paths-v1"
           done
           file outputs/aarch64/iolit/bin/zapretd | grep -q 'ARM aarch64.*statically linked'
           file outputs/armv7/iolit/bin/zapretd | grep -q 'ARM, EABI5.*statically linked'
@@ -308,6 +317,46 @@ jobs:
         with:
           name: Iolit-OpenWrt-DEVELOPMENT
           path: outputs/iolit-openwrt-*-development.tar.gz
+          if-no-files-found: error
+  router-wizard:
+    # Manually requested test artifacts only. No signing secrets or publication.
+    if: github.event_name == 'workflow_dispatch' && inputs.router_wizard
+    needs: openwrt
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v6
+        with:
+          name: Iolit-OpenWrt-DEVELOPMENT
+          path: outputs/openwrt-ci
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev desktop-file-utils
+      - run: npm ci
+      - run: npm run check
+      - run: python scripts/build_router_wizard_test.py --ci-archives
+      - if: runner.os == 'Linux'
+        run: sh scripts/package_router_wizard_test.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Iolit-Router-Test-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            outputs/Iolit-Router-Wizard-*.exe*
+            outputs/Iolit-Router-Wizard-*.zip*
+            outputs/Iolit-Router-Test-*.tar.gz*
           if-no-files-found: error
   macos-service:
     # Phase 5: the Rust service with zapret2's nfqws2 and pf capture.
@@ -331,8 +380,8 @@ jobs:
           cache: npm
       - run: brew install luajit
       - run: npm ci
-      - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl --all-targets --locked -- -D warnings
-      - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl --locked
+      - run: cargo clippy -p zapret-core -p zapretd -p zbuild -p iolitctl -p iolit-router --all-targets --locked -- -D warnings
+      - run: cargo test -p zapret-core -p zapretd -p zbuild -p iolitctl -p iolit-router --locked
       - name: Build the macOS archive and app
         run: sh scripts/build_macos.sh --gui
       - name: Load every strategy and video mode into the engine

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { getAbortSignal, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { tauri } from './transport';
+  import { demo, tauri } from './transport';
   import Icon from './Icon.svelte';
   import { app, type Page } from './store.svelte';
   import { theme } from './theme.svelte';
   import { scrollbars } from './scrollbars';
-  import { appearance } from './appearance.svelte';
+  import { appearance, DEFAULT_PRIMARY } from './appearance.svelte';
+  import { markUrl } from './brandMark';
   import { applyWindowIcon } from './windowIcon';
   import CodeTag from './components/CodeTag.svelte';
   import Mark from './components/Mark.svelte';
@@ -14,27 +15,33 @@
   import Overview from './components/Overview.svelte';
   import Settings from './components/Settings.svelte';
   import WindowControls from './components/WindowControls.svelte';
+  import RouterWizard from './components/RouterWizard.svelte';
 
   // Windows and Linux use the application title row and window controls.
   const ownFrame = tauri && /Windows|Linux/.test(navigator.userAgent);
 
-  const errorText = $derived(splitCode(app.error));
+  const errorText = $derived(splitCode(app.visibleError));
 
   const pages: { id: Page; label: string; icon: string }[] = [
     { id: 'overview', label: 'Главная', icon: 'home' },
+    ...(tauri || demo ? [{ id: 'router' as const, label: 'Роутер', icon: 'router' }] : []),
     { id: 'settings', label: 'Настройки', icon: 'settings' },
   ];
 
+  let viewport: HTMLElement;
+  $effect(() => {
+    app.page;
+    viewport.scrollTop = 0;
+  });
   // The plate behind the active tab slides to the tab chosen.
   let tabs: HTMLElement | undefined = $state();
   let plate = $state({ x: 0, w: 0, ready: false });
   function movePlate() {
     const on = tabs?.querySelector<HTMLElement>('button.on');
     if (!tabs || !on) return;
-    const a = on.getBoundingClientRect();
-    const box = tabs.getBoundingClientRect();
-    plate.x = a.x - box.x;
-    plate.w = a.width;
+    // The plate and button share a positioned parent and layout coordinates.
+    plate.x = on.offsetLeft;
+    plate.w = on.offsetWidth;
   }
   $effect(() => {
     app.page;
@@ -43,13 +50,18 @@
     requestAnimationFrame(() => (plate.ready = true));
   });
 
-  // Taskbar and tray follow the icon chosen in settings, or the mark for the
-  // theme: the exe icon is the light mark, so the dark theme swaps it.
+  // Keep the picker responsive. Only send the settled icon across native IPC.
+  let favicon = $state('');
   $effect(() => {
     const icon = appearance.icon;
-    const resolved = theme.resolved;
-    if (!tauri) return;
-    void applyWindowIcon(icon, resolved, getAbortSignal());
+    const primary = icon ? null : appearance.primary;
+    const signal = getAbortSignal();
+    const timer = setTimeout(() => {
+      const url = icon ?? markUrl(primary ?? DEFAULT_PRIMARY);
+      if (tauri) void applyWindowIcon(url, !!icon, signal);
+      else favicon = url;
+    }, 140);
+    return () => clearTimeout(timer);
   });
 
   onMount(() => {
@@ -65,16 +77,21 @@
     document.addEventListener('visibilitychange', onVisible);
     // Tab widths change once the font is loaded or the window is resized.
     void document.fonts?.ready.then(movePlate);
-    window.addEventListener('resize', movePlate);
+    // A user-selected font can change individual tab widths after initial load.
+    const observer = new ResizeObserver(movePlate);
+    tabs?.querySelectorAll('button').forEach(button => observer.observe(button));
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('resize', movePlate);
+      observer.disconnect();
     };
   });
 </script>
 
-<svelte:head><title>Iolit</title></svelte:head>
+<svelte:head>
+  <title>Iolit</title>
+  {#if favicon}<link rel="icon" href={favicon} />{/if}
+</svelte:head>
 
 <div class="shell">
   <header class="topbar" data-tauri-drag-region>
@@ -112,18 +129,18 @@
   </header>
 
   <div class="main-scroll scroll-host" use:scrollbars>
-    <main class="main" class:edge={app.page === 'overview'}>
+    <main bind:this={viewport} class="main" class:edge={app.page === 'overview'}>
       <div class="page">
-        {#if app.error}
+        {#if app.page !== 'router' && app.visibleError}
           <div class="alert bad" role="alert">
             <Icon name="alert" size={16} />
             <p>{errorText.text}{#if errorText.code}<CodeTag code={errorText.code} />{/if}</p>
-            <button class="icon-btn" aria-label="Закрыть сообщение об ошибке" onclick={() => (app.error = '')}>
+            <button class="icon-btn" aria-label="Закрыть сообщение об ошибке" onclick={app.dismissError}>
               <Icon name="close" size={14} />
             </button>
           </div>
         {/if}
-        {#if app.notice}
+        {#if app.page !== 'router' && app.notice}
           <div class="alert good" role="status">
             <Icon name="check" size={16} />
             <p>{app.notice}</p>
@@ -138,8 +155,10 @@
           <div class="view" in:fade={{ duration: 160 }}>
             {#if app.page === 'overview'}
               <Overview />
-            {:else}
+            {:else if app.page === 'settings'}
               <Settings />
+            {:else if tauri || demo}
+              <RouterWizard />
             {/if}
           </div>
         {/key}
@@ -150,7 +169,7 @@
 
 <style>
   .shell {
-    height: 100vh;
+    height: 100%;
     display: flex;
     flex-direction: column;
     background: var(--bg);
@@ -236,7 +255,10 @@
     flex: 1;
     min-height: 0;
   }
-  .main-scroll:has(> :global(.os-scrollbar-vertical.os-scrollbar-visible)) {
+  /* Keep the same content origin on pages with and without a scrollbar. */
+  .main:not(.edge) { scrollbar-gutter: stable; }
+  .main-scroll:has(> :global(.os-scrollbar-vertical.os-scrollbar-visible)),
+  .main-scroll:has(> .main:not(.edge)):has(> :global(.os-scrollbar-vertical)) {
     padding-inline-end: var(--scrollbar-size);
   }
   .main {
@@ -245,21 +267,18 @@
     overflow: hidden auto;
     padding: 16px 40px 48px;
   }
-  /* Like a document: one readable column, centred in wide windows. */
   .page {
-    max-width: 960px;
-    margin: 0 auto;
+    max-width: 1680px;
+    margin-inline: auto;
     display: flex;
     flex-direction: column;
   }
-  /* Home: the card sits at the left edge, under the logo; the content
-     takes the rest of the width. */
   .main.edge {
     padding: 8px 20px 20px;
   }
   .main.edge .page {
     max-width: none;
-    margin: 0;
+    margin-inline: 0;
   }
 
   @media (max-width: 760px) {
@@ -268,6 +287,10 @@
     }
     .brand-word {
       display: none;
+    }
+    .tabs button {
+      padding-inline: 8px;
+      gap: 6px;
     }
     .main {
       padding: 12px 16px 24px;

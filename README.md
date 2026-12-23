@@ -1,33 +1,41 @@
 <div align="center">
 
+<img src="resources/icon.svg" width="104" height="104" alt="">
+
 # Iolit
 
-**Gets YouTube, Discord and Telegram working again on Windows and Linux (macOS is in development).**
+**For one computer or your home network**
 
-![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%C2%B7%20Linux%20%C2%B7%20macOS%20(experimental)-informational)
-![engine](https://img.shields.io/badge/engine-zapret2-2e8b57)
+[**Download**](https://github.com/mournami/iolit/releases/latest) · [Routers and TV](#routers-and-tvs) · [Terminal](#iolitctl) · [Help](#troubleshooting)
 
 English · [Русский](README.ru.md)
 
 </div>
 
+Iolit helps you reach YouTube and Discord when your provider restricts access.
+It tests connections and selects a packet processing strategy on your computer
+or router. Traffic goes directly to the sites you visit. Telegram Desktop has
+its own optional [local proxy](#telegram-proxy). The interface is in Russian.
+
+| Where you need Iolit | Start here |
+| --- | --- |
+| Windows 10 or 11 | [Windows installer](#install-on-windows) |
+| Linux x86_64 | [DEB, RPM, archive, AppImage or Nix](#install-on-linux-x86_64) |
+| Apple Silicon Mac | [macOS 13 or later](#macos), experimental |
+| Phones, TVs and other devices at home | [Router tab](#routers-and-tvs) for OpenWrt and experimental Entware installs |
+
 <p align="center">
-  <img src="docs/assets/main-window.png" width="820" alt="Iolit main window: bypass on, all four checks passed">
+  <img src="docs/assets/main-window.png" width="920" alt="Iolit home screen with the bypass switch, service checks and quick settings">
 </p>
 
-Iolit brings back YouTube, Discord and Telegram where your provider throttles or
-blocks them. Install it, press a button, and it finds a working strategy, keeps
-checking it and updates itself. There is no VPN and no server of ours in the
-middle: your traffic goes straight from your computer.
+## What's new in 0.7.0
 
-Under the hood are the [zapret2](https://github.com/bol-van/zapret2) engine by
-bol-van, the
-[zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)
-strategies by Flowseal, and our Rust port of his
-[tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) for Telegram. You do not
-have to try `.bat` files one by one as administrator. If your provider changes
-something, press «Починить» (repair).
+- **Router setup** is part of the desktop app. Check compatibility, install Iolit or open the control panel of an existing installation.
+- **Settings** are grouped by task. In «Оформление» (Appearance), choose the background, primary color and accent separately. The primary color changes the active bypass panel and the crystal gradient. The accent changes buttons, links and selections. You can also change the font or upload an icon.
+- **Window scaling** keeps text, buttons and icons in proportion as you enlarge the window.
+- **The new crystal** appears in the app and in the terminal. Run [`iolitctl preview`](#iolitctl) to see it animate.
+
+This page describes the 0.7.0 source tree. Check the version on the release page before downloading. The features above are absent from 0.6.x builds.
 
 ## Install on Windows
 
@@ -41,23 +49,16 @@ something, press «Починить» (repair).
 The bypass stays off until you turn it on. The interface is in Russian.
 
 > [!NOTE]
-> The installer is not signed yet, so Windows SmartScreen warns about it. Click
-> "More info" → "Run anyway". Some antivirus programs flag WinDivert, the packet
-> driver that every zapret build uses. More on signing
-> [below](#code-signing-policy).
-
-If Iolit helped you, please star the repository (the **Star** button at the top
-of the page). It helps people find the project, and free code signing, which
-would remove the Windows warning, is only given to projects that are visibly in
-use.
+> The installer includes the WinDivert packet driver and currently has no Windows
+> signature. SmartScreen may show a warning. Use this repository's release page
+> for downloads. See the [code signing policy](#code-signing-policy).
 
 ## Install on Linux x86_64
 
 Iolit on Linux has been tried on Arch/EndeavourOS and on Ubuntu 24.04 in CI;
 other distributions are not verified. It needs nftables with NFQUEUE, and the
 window also needs GTK3, WebKitGTK 4.1 and AppIndicator. All files are in the
-[latest release](https://github.com/mournami/iolit/releases/latest). There are
-three ways to install.
+[latest release](https://github.com/mournami/iolit/releases/latest). Choose an option below.
 
 **DEB or RPM package** (since 0.5.3). If you used the archive before, remove it
 first with `sudo /opt/iolit/install.sh --uninstall`; without `--purge` your
@@ -105,21 +106,9 @@ iolit.nixosModules.default
 }
 ```
 
-**Terminal.** `iolitctl` runs the service without the window: `iolitctl status`,
-`iolitctl on`, `iolitctl select`. `iolitctl help` lists the commands,
-`iolitctl help select` explains one, and `iolitctl explain CODE` explains an
-error code. The DEB and RPM packages add `man iolitctl` and Tab completion for
-bash, zsh and fish.
+For a terminal-only workflow, see [iolitctl](#iolitctl).
 
-<p align="center">
-  <img src="docs/assets/iolitctl.gif" width="820" alt="iolitctl finding a working strategy in a terminal">
-</p>
-
-Results depend on the network, and a passing check of the YouTube home page
-does not mean video will play. More about Linux in the
-[development notes](docs/development.md).
-
-## Install on macOS (development and experimental)
+## macOS
 
 The Mac version is in development and experimental: it has had little testing,
 and none of it on a Russian provider yet. It needs an Apple Silicon Mac with
@@ -151,63 +140,83 @@ the same Iolit.app from the releases: do not press «Установить слу
 Remove a service installed by the app first:
 `sudo /Library/Iolit/install.sh --uninstall`.
 
-## Routers (OpenWrt, in development)
+## Routers and TVs
 
-We are bringing Iolit to OpenWrt routers, so that the bypass works for every
-device at home at once. The router (aarch64 and armv7) runs the same service,
-and you control it from a browser on any device in your home network, in the
-same window as on a computer. The page opens only from the home network and only
-through a link with a key that `iolitctl web` prints on the router. It works in
-a virtual machine but has not been tried on a real router yet, so the router
-build is not in the releases.
+Once installed, Iolit runs on the router for devices that reach the internet through it.
+You can shut down the computer. Smart TVs, Android TV and Google TV need no extra TV app.
 
-## What Iolit does
+You need an OpenSSH client on your computer and **ARM64 or ARMv7** hardware with root SSH access.
+The wizard leaves the firmware unchanged. Entware users need a working installation before starting.
 
-- **Finds a strategy.** It goes through the Flowseal strategies, checks
-  YouTube, Discord, Cloudflare and UDP with each one, and stops at the first
-  one that makes everything work.
-- **Builds its own when no single one is enough.** Sometimes one strategy fixes
-  YouTube and another fixes Discord. Iolit then takes the part that worked from
-  each.
-- **Keeps checking.** Every 10 minutes and after a network change it checks the
-  services. If one stops working, a «Починить» (repair) button appears and
-  selects a strategy again for that service only.
-- **Doctor** («Подробности» → «Система») finds what else is in the way: GoodbyeDPI or an old zapret
-  running, WinDivert held by another program, or a provider DNS that fakes
-  addresses.
-- **Secure DNS** with one switch (Windows 11). If no server answers, your
-  previous settings come back.
-- **Your own sites**, for anything the built-in lists miss.
-- **A Telegram proxy**, if you want one. More on that
-  [below](#telegram-proxy).
-- **Updates.** Strategies update on their own; a new version of the app
-  installs when you press «Обновить» (update). If new strategies pass the
-  checks worse than the old ones, the old ones come back; if the service does
-  not start after an app update, the previous version comes back.
-- **A report.** If something breaks, press «Сохранить отчёт» (save report) and
-  send us the file. IP addresses and your own sites in it are masked.
-- **Error codes.** Every known problem shows a short code such as `WD-BUSY`
-  or `DNS-BLOCKED`. Send us the code; [docs/ERRORS.md](docs/ERRORS.md)
-  explains each one and what to do.
+| Option in «Роутер» | What you need | Test coverage |
+| --- | --- | --- |
+| OpenWrt | OpenWrt with firewall4, flow offloading disabled, administrator password or SSH key. Usually port `22` | Installation, client traffic and reboot tested in an [ARM64 lab](docs/development.md#openwrt-two-vm-lab-063-checkpoint) with Iolit 0.6.3 |
+| Keenetic / Netcraze | Entware running via OPKG, Entware root password. Usually port `222`, or `22` with the built-in SSH server disabled | Experimental. Physical models still need testing |
+| Другая с Entware (other) | Entware root access, `rc.unslung` startup and NFQUEUE support | Experimental. OPKG alone does not establish compatibility |
+
+**Keenetic Sprinter owners** should check the model number on the label. KN-3710 uses MIPS and has no Iolit build.
+KN-3711 uses ARM and still needs Entware and firmware checks.
+See the [router revisions and TV test plan](docs/router-tv-compatibility.md) in Russian.
+
+### First installation
+
+1. Connect the computer to the router by Wi-Fi or Ethernet and open **«Роутер»** in the desktop app.
+2. Select the system, verify the address and enter the password. Open **«Порт и способ входа»** to change the port or use SSH keys.
+3. Press **«Подключиться и проверить»** (connect and check). Review the model and results. The check leaves router settings unchanged.
+4. Choose **«Установить и настроить»** for automatic setup or **«Только установить»** to configure later. The package and any missing OpenWrt components may require an internet connection.
+5. Press **«Открыть панель Iolit»**. If all checks pass without bypass during a fresh setup, it stays off. Reinstalling preserves settings and custom domains.
+
+**Test from the TV.** Connect it to the router, start a video and seek forward.
+A YouTube homepage check cannot verify playback. Test Discord voice separately too.
+
+Reconnect to open the panel, update or reinstall Iolit. If automatic setup was interrupted,
+press **«Повторить настройку»** to retry. Keep the panel URL and QR code private. Both contain an access key.
+
+## iolitctl
+
+The CLI and window control the same service. Try `iolitctl preview` without a running service.
+It animates the crystal for six seconds in a color terminal. Press Ctrl+C to stop early.
+Redirected output and `--no-color` show a single frame.
+
+<p align="center">
+  <img src="docs/assets/iolitctl.gif" width="820" alt="The Iolit crystal and strategy search progress in iolitctl">
+</p>
+
+| Command | Purpose |
+| --- | --- |
+| `iolitctl status` | Show state, strategy and engine. Use `iolitctl status --json` in scripts |
+| `iolitctl on` / `iolitctl off` | Turn bypass on or off |
+| `iolitctl check` / `iolitctl doctor` | Check service access or diagnose system issues |
+| `iolitctl select` / `iolitctl repair` | Find a strategy for all services or retry only the failing ones |
+| `iolitctl watch` / `iolitctl cancel` | Follow or cancel a running check or strategy search |
+| `iolitctl web` | Print a private panel URL and QR code as root on the OpenWrt router |
+| `iolitctl help` / `iolitctl help select` | List commands or read help for one command |
+
+DEB and RPM packages include `man iolitctl` and Tab completion for bash, zsh and fish.
+
+## Using Iolit
+
+- **Главная → Проверить** (check) tests the YouTube homepage, Discord API, UDP via STUN and HTTPS on Cloudflare. Results depend on the network.
+- **Подобрать стратегию** tries different ways to process packets. Iolit can combine strategies when different approaches work for different services. **Починить** retries only the failing services.
+- **Настройки → Обход блокировок** lets you select a strategy and YouTube video mode. **Запуск и обновления** shows service startup and update settings.
+- **Свои сайты** adds domains to the built-in lists. Enter a domain such as `example.com` to include its subdomains automatically.
+- **Защищённый DNS** enables secure DNS on Windows 11. On Linux and the router, configure DNS through the operating system.
+- **Журнал службы** shows recent activity. For support, use **Сохранить отчёт** in «Подробности» and review the report before sharing.
 
 ## How it works
 
-```
- Iolit window  ──named pipe──▶  zapretd service (SYSTEM)  ──▶  winws2 + WinDivert
- (no admin rights)              selection, checks, Doctor,     unmodified engine
-                                updates, secure DNS            binaries
-```
+The window and `iolitctl` send commands to the local `zapretd` service.
+The service can continue processing packets, testing connections and selecting
+strategies after you close the window. It runs `winws2` with WinDivert on Windows
+and `nfqws2` with nftables on Linux. The router runs a separate service with its
+own settings. The desktop home switch controls the computer. Use the router panel
+for the home network.
 
-The window runs without administrator rights. Everything that needs them is
-done by the `zapretd` service, which only accepts a fixed set of commands and
-never runs paths or scripts it is handed. The engine is the unmodified
-`winws2.exe` and WinDivert driver, pinned to a known version. On Linux the
-service talks to the window over a Unix socket and runs the unmodified
-`nfqws2` with nftables. We never run Flowseal's `.bat` files: in CI our
-strategy compiler, written in Rust, reads them and turns them into a signed
-bundle.
+The build converts Flowseal strategies into a signed bundle. There is no need to run
+the original `.bat` files manually. Desktop strategies update automatically.
+Routers use the strategies included in their installation package.
 
-## What it changes on your computer
+## What changes on Windows
 
 - A folder in `C:\Program Files\Iolit`, shortcuts in the Start menu and on the
   desktop, and an entry in "Apps".
@@ -223,13 +232,16 @@ bundle.
 
 | What you see | Code | What to do |
 | --- | --- | --- |
-| «Служба не найдена» (service not found) | `SVC-DOWN` | Restart the computer. If that does not help, install the latest version over it and send us the report. |
+| Router tab missing | | Check the desktop version. The wizard is in the 0.7.0 desktop window. The router web panel has no installer tab. |
+| Entware login fails | | Check that Entware is running and use the SSH port and root password for Entware. |
+| Compatibility check stopped | | Expand the results. Include the model, OS version, architecture and error text in an issue. Omit passwords, panel URLs and keys. |
+| «Служба не найдена» (service not found) | `SVC-DOWN` | On Linux, check `systemctl status iolit`. On Windows, restart the computer. If that does not help, install the latest version over it and send us the report. |
 | Doctor says another program holds WinDivert | `WD-BUSY` | Usually an old zapret or GoodbyeDPI. Close it, press the «Iolit — остановить WinDivert» shortcut and turn the bypass on again. If that does not help, restart the computer. Use "Restart", not "Shut down": after a shutdown, fast startup keeps the driver in memory. |
 | A check fails with a DNS error | `DNS-BLOCKED` | Your provider hides the real address, and the bypass cannot fix that. Turn on secure DNS from the hint or in «Настройки» (settings). |
 | The YouTube site opens but video does not play | | In «Настройки» try another «Режим видео YouTube» (YouTube video mode), then restart the browser. |
 | Discord voice does not work | | The current strategy does not cover UDP. Press «Подобрать стратегию». |
 | A VPN is on, and YouTube or Discord are slow | | The bypass leaves traffic inside the VPN alone and works for what goes past it. Exclude the browser, Discord or these sites from the VPN (split tunneling in its settings), and they go direct, through the bypass. Selection and checks go past the VPN by themselves. |
-| Updates do not download | | Nothing to do: if GitHub does not open, the app gets the files from mirrors. |
+| Updates do not download | | Check access to GitHub. App and strategy updates have mirrors. For router packages, repeat the check once connectivity returns. |
 | «Порт 1443 занят» (port 1443 is busy) | `TG-PORT` | Most likely the original TG WS Proxy is running. Close it; the same proxy is built in. |
 
 Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS.md).
@@ -255,13 +267,17 @@ and never leaves it.
 
 ## Privacy policy
 
-There is no telemetry, no account, and we have no server of our own. The app
-goes online only for these reasons:
+Iolit requires no account and collects no telemetry.
 
+- **Router.** The wizard uses SSH and remembers the address and port after a successful check.
+  Clear them under «Порт и способ входа». The SSH host key is stored separately.
+  The password stays in memory until you end the session or exit the app.
+  Press «Завершить и забыть пароль» when done. The desktop app can fetch a signed
+  package from GitHub without including the router address or password in the request.
 - **Checks.** When you press «Проверить» or «Подобрать стратегию», and every 10
   minutes while the bypass is on. These are ordinary requests to
   `www.gstatic.com`, `www.youtube.com`, `discord.com`, `www.cloudflare.com` and
-  the STUN server `stun.l.google.com`, with nothing about you in them. Picking
+  the STUN server `stun.l.google.com`. Picking
   a strategy also loads from `speed.cloudflare.com` and YouTube's video servers
   (`redirector.googlevideo.com` and the `googlevideo.com` server it names).
 - **Updates.** Every 6 hours (strategies also a few minutes after start), from
@@ -275,14 +291,14 @@ goes online only for these reasons:
 
 The report is saved only to the file you choose and is never sent anywhere on
 its own. IP addresses, your domains and the proxy secret are replaced with
-asterisks. Logs stay on your computer.
+asterisks. Logs stay on the device.
 
 ## Uninstall
 
-«Параметры» → «Приложения» → **Iolit** → «Удалить» (Settings → Apps →
-Uninstall). The service, the driver and the files are removed. Your settings
-stay in `C:\ProgramData\Iolit` in case you come back; you can delete
-them by hand.
+- **Router.** Reconnect through the wizard, select «Удалить Iolit с роутера» and confirm the address. This stops bypass for the whole network. Settings and domains remain in `/etc/iolit` on OpenWrt or `/opt/etc/iolit` on Entware.
+- **Windows.** Settings → Apps → Iolit → Uninstall. Settings remain in `C:\ProgramData\Iolit`.
+- **Linux.** Remove the package with your package manager. For archive installs, run `sudo /opt/iolit/install.sh --uninstall`. Deleting the AppImage alone leaves the service installed.
+- **macOS.** Run `sudo /Library/Iolit/install.sh --uninstall`, then delete the app. On NixOS and nix-darwin, disable the module and rebuild the configuration.
 
 ## Code signing policy
 

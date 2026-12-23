@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "iolitctl"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -1946,6 +1946,26 @@ dependencies = [
  "tempfile",
  "tokio",
  "windows-sys 0.59.0",
+ "zapret-core",
+]
+
+[[package]]
+name = "iolit-router"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "hex",
+ "reqwest 0.12.28",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "tokio",
  "zapret-core",
 ]
 
@@ -5488,7 +5508,7 @@ dependencies = [
 
 [[package]]
 name = "zapret-core"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5516,9 +5536,10 @@ dependencies = [
 
 [[package]]
 name = "zapret-desktop"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
+ "iolit-router",
  "serde",
  "serde_json",
  "tauri",
@@ -5531,7 +5552,7 @@ dependencies = [
 
 [[package]]
 name = "zapretd"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "aes",
  "anyhow",
@@ -5557,7 +5578,7 @@ dependencies = [
 
 [[package]]
 name = "zbuild"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5716,7 +5737,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zsetup"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "flate2",

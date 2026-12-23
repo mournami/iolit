@@ -1,24 +1,40 @@
-/**
- * The Iolit mark: an iolite crystal for the i and a ring for the o. The light
- * version (white tile, violet o) is the exe icon and resources/icon.svg; the
- * dark one (violet tile, light o) is used with the dark theme.
- */
-const CRYSTAL =
-  '<polygon points="299,334 299,430 235,398" fill="#c9bbff"/><polygon points="299,334 363,398 299,430" fill="#a691f6"/><polygon points="235,398 299,430 299,834 235,770" fill="#8a73ea"/><polygon points="299,430 363,398 363,770 299,834" fill="#6a52cf"/><polygon points="299,190 299,232 249,240" fill="#c9bbff"/><polygon points="299,190 349,240 299,232" fill="#a691f6"/><polygon points="249,240 299,232 299,290" fill="#8a73ea"/><polygon points="299,232 349,240 299,290" fill="#6a52cf"/>';
+import template from './assets/crystal.svg?raw';
+import { hexToHsv, type HSV } from './color';
+import { crystalTransition, DEFAULT_PRIMARY, tint } from './crystal';
 
-const TILES = {
-  light: { tile: '#ffffff', ring: '#32216b' },
-  dark: { tile: '#32216b', ring: '#f1eefb' },
-} as const;
+const stops = [...template.matchAll(/stop-color="(#[0-9a-f]{6})"/gi)].map(m => hexToHsv(m[1]));
 
-export type MarkTheme = keyof typeof TILES;
+/** The same vector feeds the native icons, favicon, and inline Svelte marks. */
+export function markSvg(primary = DEFAULT_PRIMARY, size = 1024, prefix = ''): string {
+  const color = hexToHsv(primary);
+  let i = 0;
+  const svg = template
+    .replace('width="640" height="640"', `width="${size}" height="${size}"`)
+    .replace(/stop-color="#[0-9a-f]{6}"/gi, () => `stop-color="${tint(stops[i++], color)}"`);
+  // The title, preview and about section can all be visible simultaneously.
+  return prefix ? svg.replaceAll('id="', `id="${prefix}-`).replaceAll('url(#', `url(#${prefix}-`) : svg;
+}
 
-export function markSvg(theme: MarkTheme, size = 1024): string {
-  const { tile, ring } = TILES[theme];
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 1024 1024" aria-hidden="true">` +
-    `<rect width="1024" height="1024" rx="232" fill="${tile}"/>` +
-    CRYSTAL +
-    `<circle cx="593" cy="634" r="148" fill="none" stroke="${ring}" stroke-width="96"/></svg>`
-  );
+export function markUrl(primary: string) {
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSvg(primary, 256));
+}
+
+/** Update only the gradient stops. Keep the SVG paths in the DOM during drags. */
+export function animateMark(node: HTMLElement, primary: string) {
+  const nodes = node.querySelectorAll('stop');
+  const paint = (color: HSV) => {
+    nodes.forEach((stop, i) => stop.setAttribute('stop-color', tint(stops[i], color)));
+  };
+  const initial = hexToHsv(primary);
+  paint(initial);
+  const transition = crystalTransition(initial, paint);
+  let last = -Infinity;
+  return {
+    update(next: string) {
+      const now = performance.now();
+      transition.select(hexToHsv(next), 950, now - last < 100);
+      last = now;
+    },
+    destroy: transition.stop,
+  };
 }

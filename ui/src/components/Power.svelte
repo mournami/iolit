@@ -113,7 +113,7 @@
 </section>
 
 <style>
-  /* Off: a quiet dark slab. On: the whole block in the brand colour. */
+  /* The primary colour belongs to the enabled state. */
   .power {
     min-width: 0;
     padding: 24px 28px;
@@ -168,8 +168,8 @@
     font-size: 15px;
     line-height: 20px;
     font-weight: 500;
-    opacity: 0.72;
   }
+  .power.on .sub { color: var(--on-brand); }
   .connecting {
     display: flex;
     align-items: center;
@@ -205,9 +205,9 @@
   .toggle:hover:not(:disabled) .knob {
     background: var(--text-2);
   }
-  /* On: a dark track cut into the card and a light knob, as in the first design. */
   .toggle.on {
-    background: #0b0718;
+    background: var(--brand-track);
+    box-shadow: inset 0 0 0 1px var(--brand-track-edge, transparent);
   }
   .toggle.on .knob,
   .toggle.on:hover:not(:disabled) .knob {
@@ -249,7 +249,7 @@
     color: var(--on-brand);
   }
   .btn.light:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--brand) 82%, #ffffff);
+    background: var(--brand-hover);
   }
   .btn.quiet {
     background: transparent;
@@ -264,6 +264,11 @@
     font-size: 13px;
     line-height: 20px;
     opacity: 0.66;
+  }
+  .power.on .foot {
+    opacity: 1;
+    color: var(--on-brand-2);
+    border-top-color: color-mix(in srgb, var(--on-brand) 18%, transparent);
   }
 
 </style>

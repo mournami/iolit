@@ -33,7 +33,7 @@ pub async fn request_raw(message: Value) -> Result<Value> {
 
 async fn exchange(message: Value) -> Result<Value> {
     #[cfg(target_os = "linux")]
-    let stream = tokio::net::UnixStream::connect(crate::LINUX_SOCKET)
+    let stream = tokio::net::UnixStream::connect(crate::unix_socket())
         .await
         .with_context(|| {
             coded(

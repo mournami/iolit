@@ -1,13 +1,13 @@
 {
   "name": "zapret-desktop",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
   "scripts": {
     "dev": "vite --config ui/vite.config.ts",
     "build": "vite build --config ui/vite.config.ts",
-    "check": "svelte-check --tsconfig ui/tsconfig.json",
+    "check": "svelte-check --tsconfig ui/tsconfig.json && node scripts/tests/test_ui_connection_recovery.mjs && node scripts/tests/test_ui_router.mjs && node scripts/tests/test_ui_settings.mjs",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",

@@ -1,5 +1,7 @@
 //! Unprivileged desktop shell: one daemon request per action, plus native dialogs.
 mod report;
+mod router;
+pub use iolit_router::answer_askpass as answer_router_askpass;
 #[cfg(target_os = "linux")]
 mod self_update;
 #[cfg(target_os = "macos")]
@@ -244,6 +246,7 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     self_update::init();
     tauri::Builder::default()
+        .manage(router::RouterState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -278,7 +281,16 @@ pub fn run() {
             logs,
             report,
             install_service,
-            export_report
+            export_report,
+            router::router_discover,
+            router::router_state,
+            router::router_check,
+            router::router_recheck,
+            router::router_install,
+            router::router_uninstall,
+            router::router_setup,
+            router::router_open,
+            router::router_forget
         ])
         .setup(|app| {
             use tauri::{

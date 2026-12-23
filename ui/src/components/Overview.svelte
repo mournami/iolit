@@ -273,15 +273,14 @@
     align-items: start;
     gap: 40px;
   }
-  /* Beside the card the content keeps a readable width. */
   .home.split .home-main {
     max-width: 880px;
   }
-  /* The card fills the window height beside the scrolling content. */
+  /* Leave room for the title bar and the page padding. */
   .home.split :global(.power.card) {
     position: sticky;
     top: 0;
-    min-height: calc(100vh - 52px - 8px - 20px);
+    min-height: calc(var(--window-height, 100vh) - 52px - 8px - 20px);
   }
   .home-main {
     display: flex;

@@ -13,9 +13,11 @@ application does and how to use it, see the [README](../README.md).
 ## Components
 
 - `ui/`: Svelte 5 interface, Russian language, local assets only.
-- `src-tauri/`: unprivileged Rust desktop shell: window, tray, file dialogs and the full report. All logic runs in the service.
+- `src-tauri/`: unprivileged Rust desktop shell: window, tray, file dialogs, report export and the router setup wizard.
+- `crates/iolit-router/`: OpenSSH connection, compatibility checks, package verification, installation and removal on OpenWrt and Entware.
+- `crates/iolitctl/`: terminal client for the service and a local crystal animation preview.
 - `crates/zapret-core/`: daemon API types, strategy compiler, composite, probes, bundle signatures, report masking. No OS calls.
-- `crates/zapretd/`: Windows SCM service: strategy selection, checks, Doctor, bundle and app updates, secure DNS, winws supervision, protected local named pipe.
+- `crates/zapretd/`: platform service for strategy selection, probes, updates, engine supervision and the optional router web interface.
 - `crates/zbuild/`: CI tool that compiles Flowseal `.bat` profiles and builds and signs bundles and app update manifests.
 - `crates/zsetup/`: the Windows installer and uninstaller.
   `src/telegram/` is an optional local MTProto proxy for Telegram Desktop, a Rust
@@ -395,12 +397,16 @@ iolitctl domains remove example.com
 iolitctl report ./iolit-report.json
 ```
 
-Add `--json` before or after the command for an `{"ok":true,"data":...}` response.
+Run `iolitctl preview` in a color terminal for six seconds of the same animated
+crystal used during checks. It works without the service. Redirecting output or
+using `--no-color` prints a static frame. Ctrl+C ends the preview.
+
+For service commands, add `--json` before or after the command for an `{"ok":true,"data":...}` response.
 Command errors return exit status 1 and `{"ok":false,"error":"..."}` on stdout in
 JSON mode. Human-readable errors go to stderr. The `ok` field confirms command
 completion. Probe results and Doctor checks carry their own availability flags.
 
-`select` and `check` wait for the daemon's operation, with a 240-second client
+`select` and `check` wait for the daemon's operation, with a 300-second client
 timeout. Closing the client leaves the daemon operation running. `status`
 includes its progress in JSON mode. Reports are written by the client with mode
 0600 and an atomic file replacement.
@@ -578,3 +584,163 @@ playback, browser interaction, throughput or RAM limits of physical routers,
 software/hardware flow-offload compatibility, OpenWrt upgrade/rollback acceptance,
 or other CPU targets. The VM uses emulation on x86_64, so it is not a router
 performance benchmark.
+
+### Desktop router tab
+
+The desktop places **Роутер** between **Главная** and **Настройки**. It uses `crates/iolit-router` and the Tauri
+commands in `src-tauri/src/router.rs`, independently of the local daemon.
+The HTTP interface omits this tab and cannot invoke these commands.
+The desktop window retains the address, port, authentication mode and pending
+operation across tab switches. Leaving the form discards an unsubmitted password.
+The native session survives navigation until the user resets the connection or
+exits. Local daemon notices stay on the local pages. In development, `?demo`
+uses a simulated router and never connects over SSH.
+
+The wizard suggests
+private IPv4 default gateways and also accepts an explicit private/loopback
+address and SSH port. It does not scan the LAN or change Wi-Fi, interface
+addresses, DNS or the router firmware.
+
+The wizard connects as root and checks compatibility without writing to the
+router. The first installation offers **Установить и настроить** and **Только
+установить**. The first action installs the checked CPU-specific archive and
+runs setup under the same session lock. Reinstall, upgrade and restore from
+`/etc/iolit` preserve settings and skip automatic selection. Failed checks can
+be repeated before installation. If selection fails after installation, retry
+only setup. Missing queue modules may still require internet on the router.
+The web management page opens on explicit request. A successful selection with no
+new winner and a daemon notice (for example, all baseline checks pass without
+bypass) is a normal completion: show the notice and retain the original enabled
+state. Only an actually selected new strategy is explicitly enabled. An active selection/check
+blocks reinstall. The wizard checks free flash for two unpacked copies plus
+2 MiB, and available RAM/tmp space for the archive, unpacked staging tree and
+32 MiB headroom. These are installation checks, **not measured minimum hardware
+requirements or throughput guarantees**. Other bypass processes and enabled
+flow offloading block installation rather than being stopped silently.
+
+OpenSSH must be available on the desktop. Its normal system configuration is
+used. First-use keys are pinned with `StrictHostKeyChecking=accept-new` in the
+application's private `router/known_hosts`; a changed key is rejected. Passwords
+are not saved to settings or command arguments. They live in the session and
+SSH/askpass child environments until **Завершить и забыть пароль** or application
+exit. The executable's askpass entry point runs before GUI initialization.
+The password-authentication path and Windows/macOS behavior still require
+native acceptance testing; the existing VM uses key/passwordless login.
+
+After a successful check the webview remembers the private IPv4 address and
+SSH port in local storage. **Порт и способ входа → Забыть адрес и порт**
+clears the suggestion. It never reconnects automatically. The OpenSSH host key
+stays pinned separately. A release check happens on the desktop after the
+OpenWrt probe. Only the CPU name goes into the manifest URL.
+
+By default builds use the `router` release channel on GitHub. They check the
+Ed25519 signature with the existing Iolit release public key, the dedicated
+`iolit-openwrt-v1` format, target CPU, stable version and archive SHA-256,
+then inspect the archive and all internal checksums before upload. The
+manifest is limited to 64 KiB and the archive to 32 MiB. The desktop version
+is the minimum accepted online version. An unknown installed version or
+a downgrade blocks installation. The same verified bytes stay in memory
+until confirmation, followed by another preflight and a service version check.
+A higher version offers an update, the same version offers reinstallation.
+
+To embed signed packages, point `IOLIT_ROUTER_RELEASE_DIR` at the output of
+the signing step below when building the desktop app. Include both manifests
+and both archives matching the desktop version. This option excludes
+`IOLIT_ROUTER_DEV_PAYLOADS=1`. A first install checks the embedded signed
+package locally. For an existing installation the desktop checks the release
+channel first and can use the included package if the manifest is unavailable.
+A failed signature check or a downgrade blocks installation.
+
+When no usable package is available, an existing
+responsive installation still offers panel access and removal. Removal
+requires confirmation of the displayed address, a matching service version
+and an idle service. The command uses `--uninstall`, keeps `/etc/iolit` and
+drops the SSH session on success. Never run removal against a production
+router as part of testing.
+
+#### Entware test path
+
+The connection form distinguishes OpenWrt from an explicit Entware SSH
+session. Keenetic/Netcraze defaults to port 222 and generic Entware to port 22.
+The same verified static ARM package supplies the binaries and UI. In Entware
+mode the desktop supplies a distinct init script and installer, discards the
+OpenWrt installer and procd file, and never invokes the system package manager.
+The `init/opt-paths-v1` file marks builds that support `IOLIT_ENTWARE=1`.
+Service and CLI use `/opt/var/run/iolit/iolit.sock` and `/opt/etc/iolit`.
+Older test archives require writable Linux runtime directories. Never assume
+a model is compatible solely because it supports OPKG.
+
+The init link `/opt/etc/init.d/S97iolit` points into the installed tree.
+The installer checks ownership markers, stages on the same filesystem and
+restores the previous tree if the new daemon fails its status check.
+Removal preserves the data directory. On Linux run
+`python3 scripts/tests/test_entware.py` to test with a dummy process in
+a temporary directory. This exercises the installer without testing actual
+ARM execution, SSH authentication, firewall behavior or device boot.
+
+#### Preparing a signed router release
+
+Use only reviewed, trusted archives built for the same project version.
+Run in an isolated trusted release job with the project signing seed injected
+as `ZAPRET_BUNDLE_SIGNING_KEY` from the existing signing secret. The helper
+checks the signature with the committed public key before writing output.
+
+```sh
+for arch in aarch64 armv7; do
+  cargo run --locked -p iolit-router --example sign_router -- \
+    "outputs/iolit-openwrt-$arch-development.tar.gz" work/router-release || exit 1
+done
+```
+
+The manual app-release workflow signs both archives from the checked push run and publishes them to the
+`router` tag of `mournami/iolit`, separate from desktop and strategy assets.
+Upload the versioned `iolit-openwrt-<uname-arch>-<version>.tar.gz` files
+first. Then replace `router-aarch64.json` and `router-armv7l.json` last. Do
+not replace an existing version with different bytes. Test both a fresh
+installation and an upgrade from the previous release on disposable devices.
+See [router and TV test priorities](router-tv-compatibility.md).
+
+#### Local development
+
+To explicitly embed
+trusted local development archives in the full app, build with
+`IOLIT_ROUTER_DEV_PAYLOADS=1`. The inputs are:
+
+- `outputs/iolit-openwrt-aarch64-web-recovery-test.tar.gz`
+- `outputs/openwrt-ci/iolit-openwrt-armv7-development.tar.gz`
+
+The standalone wizard builds independently of the desktop daemon. On Linux
+x86_64 with npm dependencies, Rust and the Tauri build prerequisites installed,
+run the following commands from the repository root.
+
+```sh
+python3 scripts/build_router_wizard_test.py --offline
+sh scripts/package_router_wizard_test.sh
+./outputs/Iolit-Router-Test-linux-x86_64.AppImage
+```
+
+Omit `--offline` if Cargo needs to download dependencies. The packaging step
+uses the Tauri bundler and may need network access for packaging tools. It
+checks the executable code in the packaged AppImage and writes a SHA-256 file.
+The raw executable in `outputs/Iolit-Router-Wizard-linux-x86_64` requires
+system GTK/WebKit libraries. Both use the real Svelte wizard and SSH commands.
+The generated Tauri project lives under ignored `work/router-wizard-test-build`.
+
+For test builds on Linux x86_64, Windows x64 and macOS, manually run the build
+workflow with `router_wizard` enabled. The native jobs use `--ci-archives` to
+require both development archives from the same OpenWrt job. The resulting
+Linux archive (AppImage and instructions), EXE and zipped macOS app are test artifacts only. The macOS app has
+an ad hoc signature and no notarization. This workflow publishes no release.
+
+For acceptance with the existing lab, keep the router VM (`--lan`) running,
+enter **127.0.0.1**, expand the extra connection settings, enter port **2222**,
+and select key/passwordless login. The web management port is already forwarded
+to host **8089**. Verify the proposed checks, install, run automatic setup, then
+open management. Keep the client VM for the subsequent forwarding test. Do not
+replace the host's default route with the lab route.
+
+Automated checks: `cargo test -p iolit-router`,
+`cargo clippy -p iolit-router --all-targets -- -D warnings`, and `npm run check`.
+`cargo run -p iolit-router --example inspect -- ARCHIVE` validates a local payload
+without SSH. Transport tests use a fake SSH executable and prove exact archive
+streaming/EOF and subsequent status checks; they do not prove router installation.
