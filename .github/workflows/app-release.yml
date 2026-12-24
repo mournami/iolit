@@ -1,14 +1,14 @@
 name: App release
-# Publishes an application version (owner's decisions, 14.11 and 15.11.2026).
-# Run by hand after raising the version in Cargo.toml and after "Desktop build
-# and checks" passed on that commit (the first step refuses otherwise). Two places:
-# - release `vX.Y.Z`, marked latest: Windows installer, Linux archive and
-#   AppImage, the Mac app;
-# - rolling pre-release `app`: the signed manifests, the installer, the
-#   Linux files and the Mac app that installed copies offer behind «Обновить».
+# Manual publication from the checked push to main. An unavailable macOS
+# runner may delay that platform only, with an explicit operator choice.
 on:
   workflow_dispatch:
     inputs:
+      macos_mode:
+        description: macOS — дождаться всех проверок, отложить при нехватке машин или добавить к выпуску
+        type: choice
+        options: [require, allow-delay, finish]
+        default: require
       notes:
         description: Что нового в этой версии (по-русски, для страницы релиза)
         type: string
@@ -21,38 +21,50 @@ concurrency:
   group: app-release
   cancel-in-progress: false
 jobs:
+  checks:
+    if: github.ref == 'refs/heads/main' || (inputs.macos_mode == 'finish' && startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    outputs:
+      run_id: ${{ steps.build.outputs.run_id }}
+      include_mac: ${{ steps.build.outputs.include_mac }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 scripts/tests/test_app_release.py
+      - name: Check platform jobs on this exact commit
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_MODE: ${{ inputs.macos_mode }}
+        run: python3 scripts/check_app_release.py
+
   release:
+    needs: checks
+    if: inputs.macos_mode != 'finish'
     name: Build, sign and publish the installer
     runs-on: windows-2022
     env:
       GH_TOKEN: ${{ github.token }}
+      INCLUDE_MAC: ${{ needs.checks.outputs.include_mac }}
     steps:
       - uses: actions/checkout@v6
-      - name: Require green checks on this commit
-        id: checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The release ships what "Desktop build and checks" installed and tested.
-          response=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=1")
-          run=$(jq -r '.workflow_runs[0] | if . == null then "" else "\(.status) \(.conclusion) \(.html_url)" end' <<< "$response")
-          case "$run" in
-            "completed success "*) echo "Checks passed: ${run##* }" ;;
-            "") echo "::error::Для коммита $GITHUB_SHA нет запуска «Desktop build and checks». Запушьте его в main и дождитесь проверки."; exit 1 ;;
-            completed*) echo "::error::«Desktop build and checks» на этом коммите не прошёл: ${run##* }"; exit 1 ;;
-            *) echo "::error::«Desktop build and checks» на этом коммите ещё идёт. Запустите выпуск, когда он закончится: ${run##* }"; exit 1 ;;
-          esac
-          echo "run_id=$(jq -r '.workflow_runs[0].id' <<< "$response")" >> "$GITHUB_OUTPUT"
       - name: Download desktop and router archives from the checked commit
         shell: bash
         env:
-          CHECKED_RUN_ID: ${{ steps.checks.outputs.run_id }}
+          CHECKED_RUN_ID: ${{ needs.checks.outputs.run_id }}
         run: |
           set -euo pipefail
           gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name Iolit-Linux-x86_64-DEVELOPMENT --dir work/linux-release
-          gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name Iolit-macOS-arm64-DEVELOPMENT --dir work/macos-release
+          case "$INCLUDE_MAC" in true|false) ;; *) exit 1 ;; esac
+          if [ "$INCLUDE_MAC" = true ]; then
+            gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name Iolit-macOS-arm64-DEVELOPMENT --dir work/macos-release
+          else
+            bash scripts/macos_release.sh preserve
+          fi
           gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name Iolit-OpenWrt-DEVELOPMENT --dir work/router-input
       - name: Require the signing key
@@ -124,10 +136,11 @@ jobs:
             (cd work/linux-release && sha256sum -c "$asset.sha256")
             cp "work/linux-release/$asset" "work/public/$asset"
           done
-          # The Mac app CI installed and updated on this commit.
-          mac_app="Iolit-$version-macos-arm64.zip"
-          test -s "work/macos-release/$mac_app"
-          cp "work/macos-release/$mac_app" "work/public/$mac_app"
+          if [ "$INCLUDE_MAC" = true ]; then
+            mac_app="Iolit-$version-macos-arm64.zip"
+            test -s "work/macos-release/$mac_app"
+            cp "work/macos-release/$mac_app" "work/public/$mac_app"
+          fi
       - name: Build router manifest signer
         run: cargo build --locked -p iolit-router --example sign_router
       - name: Sign and publish
@@ -160,10 +173,10 @@ jobs:
               --notes "Служебные файлы для вкладки «Роутер». Откройте её в приложении Iolit на компьютере."
           fi
           # Keep previous archives available. Replace manifests only after both uploads.
-          assets=$(gh release view router --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          router_assets=$(gh release view router --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for file in work/router-release/*.tar.gz; do
             name=${file##*/}
-            if grep -Fqx "$name" <<< "$assets"; then
+            if grep -Fqx "$name" <<< "$router_assets"; then
               gh release download router --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir work/router-existing
               cmp "$file" "work/router-existing/$name"
             else
@@ -213,27 +226,35 @@ jobs:
               | grep -E '^Iolit-.*-linux-.*' | grep -v "^Iolit-$version-linux-"); do
             gh release delete-asset app "$old" --repo "$GITHUB_REPOSITORY" --yes
           done
-          # macOS: the zipped Iolit.app with its own signed manifest.
-          mkdir -p work/app-macos
-          mac_app="Iolit-$version-macos-arm64.zip"
-          cp "work/public/$mac_app" work/app-macos/
-          $zbuild app-release-macos --dir work/app-macos --arch arm64 --version "$version"
-          mac_manifest=work/app-macos/app-manifest-macos-arm64.json
-          gh release upload app --repo "$GITHUB_REPOSITORY" --clobber "work/app-macos/$mac_app"
-          gh release upload app --repo "$GITHUB_REPOSITORY" --clobber "$mac_manifest"
-          for old in $(gh release view app --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
-              | grep -E '^Iolit-.*-macos-.*' | grep -v "^Iolit-$version-macos-"); do
-            gh release delete-asset app "$old" --repo "$GITHUB_REPOSITORY" --yes
-          done
+          mac_assets=()
+          if [ "$INCLUDE_MAC" = true ]; then
+            bash scripts/macos_release.sh publish
+            mac_app="Iolit-$version-macos-arm64.zip"
+            mac_assets+=("$mac_app")
+          fi
           cp "work/app/$installer" work/public/Iolit-Setup.exe
           linux_archive="Iolit-$version-linux-x86_64.tar.gz"
           linux_appimage="Iolit-$version-linux-x86_64.AppImage"
           test -f "work/public/$linux_archive"
           test -f "work/public/$linux_appimage"
-          (cd work/public && sha256sum Iolit-Setup.exe "$linux_archive" "$linux_appimage" "Iolit-$version-linux-x86_64.deb" "Iolit-$version-linux-x86_64.rpm" "$mac_app" > SHA256SUMS)
+          assets=(Iolit-Setup.exe "$linux_archive" "$linux_appimage" "Iolit-$version-linux-x86_64.deb" "Iolit-$version-linux-x86_64.rpm" "${mac_assets[@]}")
+          (cd work/public && sha256sum "${assets[@]}" > SHA256SUMS)
           sha=$(sha256sum work/public/Iolit-Setup.exe | cut -d' ' -f1)
           {
-            if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
+            if [ "$INCLUDE_MAC" != true ]; then
+              echo '<!-- macos-pending -->'
+              echo '> [!IMPORTANT]'
+              echo "> **macOS ARM64 выйдет отдельно.** GitHub Actions не выделил машину для [сборки Mac](https://github.com/$GITHUB_REPOSITORY/actions/runs/${{ needs.checks.outputs.run_id }}). Проверки macOS не начались."
+              echo '> Пользователи Mac могут продолжать пользоваться предыдущей версией. Канал обновлений сохранён.'
+              echo '<!-- /macos-pending -->'
+              echo
+            fi
+            if [ -n "$NOTES" ]; then
+              printf '%s\n\n' "$NOTES"
+            elif [ -f "docs/releases/$version.md" ]; then
+              cat "docs/releases/$version.md"
+              echo
+            fi
             echo "Скачайте **Iolit-Setup.exe** ниже и запустите. Windows 10 и 11, 64 бита."
             echo
             echo "Windows: уже установленная программа предложит обновиться сама: кнопка «Обновить» на главном экране."
@@ -248,18 +269,19 @@ jobs:
             echo
             echo "Linux: установка из архива, .deb, .rpm и AppImage обновляется кнопкой «Обновить» на главном экране. С версии старее 0.5.6 обновитесь один раз вручную."
             echo
-            echo "macOS (Apple Silicon, macOS 13 и новее): скачайте **$mac_app**, распакуйте и перетащите Iolit в «Программы». Приложение не заверено Apple: при первом запуске откройте «Системные настройки» → «Конфиденциальность и безопасность» и нажмите «Всё равно открыть». Службу Iolit установит сам, спросив пароль администратора. Дальше программа обновляется кнопкой «Обновить». Mac-версия в разработке и экспериментальная."
-            echo
+            if [ "$INCLUDE_MAC" = true ]; then
+              echo "**macOS Apple Silicon** — скачайте **$mac_app**, распакуйте и перенесите Iolit в «Программы». Нужна macOS 13 или новее. Инструкция есть в [README](https://github.com/$GITHUB_REPOSITORY/blob/v$version/README.ru.md#macos)."
+              echo
+            fi
             echo "Для роутера откройте вкладку **Роутер** в приложении на компьютере. Поддерживаются проверки OpenWrt и экспериментальный режим Entware на ARM64 и ARMv7. Для Keenetic и Netcraze нужны установленный Entware и доступ root по SSH. Прошивка остаётся прежней."
             echo
             echo "Работа обхода зависит от сети и стратегии. Успешная проверка главной YouTube не подтверждает воспроизведение видео."
             echo
             echo "SHA-256: \`$sha\`"
-            echo "Контрольные суммы всех файлов: SHA256SUMS."
+            echo "Контрольные суммы файлов основного выпуска находятся в SHA256SUMS."
           } > work/public/notes.md
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --latest --target "$GITHUB_SHA" \
-            --title "Iolit $version" --notes-file work/public/notes.md \
-            work/public/Iolit-Setup.exe "work/public/$linux_archive" "work/public/$linux_appimage" "work/public/Iolit-$version-linux-x86_64.deb" "work/public/Iolit-$version-linux-x86_64.rpm" "work/public/$mac_app" work/public/SHA256SUMS
+          (cd work/public && gh release create "v$version" --repo "$GITHUB_REPOSITORY" --latest --target "$GITHUB_SHA" \
+            --title "Iolit $version" --notes-file notes.md "${assets[@]}" SHA256SUMS)
           echo "Published $installer and release v$version"
           # The same files for clients that cannot reach github.com. The
           # AppImage stays out: the branch would come close to GitHub's
@@ -267,4 +289,32 @@ jobs:
           sh scripts/push_mirror.sh mirror-app work/app/app-manifest.json "work/app/$installer" \
             "$linux_manifest" "work/app-linux/Iolit-$version-linux-x86_64.tar.gz" \
             "work/app-linux/Iolit-$version-linux-x86_64.deb" "work/app-linux/Iolit-$version-linux-x86_64.rpm" \
-            "$mac_manifest" "work/app-macos/$mac_app"
+            work/app-macos/app-manifest-macos-arm64.json work/app-macos/Iolit-*-macos-arm64.zip
+
+  finish-macos:
+    needs: checks
+    if: inputs.macos_mode == 'finish' && needs.checks.outputs.include_mac == 'true'
+    name: Add the tested Mac app to the pending release
+    runs-on: windows-2022
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Download the checked Mac app and build the signer
+        shell: bash
+        env:
+          CHECKED_RUN_ID: ${{ needs.checks.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          gh run download "$CHECKED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name Iolit-macOS-arm64-DEVELOPMENT --dir work/macos-release
+          cargo build --locked -p zbuild
+      - name: Sign and publish only macOS
+        shell: bash
+        env:
+          ZAPRET_BUNDLE_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test "$(target/debug/zbuild.exe public-key | tr -d '\r')" = "$(tr -d '[:space:]' < resources/bundle-public-key.txt)"
+          bash scripts/macos_release.sh finish

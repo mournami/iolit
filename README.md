@@ -35,7 +35,10 @@ its own optional [local proxy](#telegram-proxy). The interface is in Russian.
 - **Window scaling** keeps text, buttons and icons in proportion as you enlarge the window.
 - **The new crystal** appears in the app and in the terminal. Run [`iolitctl preview`](#iolitctl) to see it animate.
 
-This page describes the 0.7.0 source tree. Check the version on the release page before downloading. The features above are absent from 0.6.x builds.
+Check the [releases page](https://github.com/mournami/iolit/releases) for available versions and platforms.
+
+> [!IMPORTANT]
+> **macOS ARM64.** GitHub Actions could not allocate a Mac for [build #132](https://github.com/mournami/iolit/actions/runs/51463640239). If the [0.7.0 release](https://github.com/mournami/iolit/releases/tag/v0.7.0) has no `macos-arm64.zip` yet, use [Iolit 0.6.4 for Mac](https://github.com/mournami/iolit/releases/tag/v0.6.4). The Mac update will follow once its checks pass.
 
 ## Install on Windows
 
@@ -115,7 +118,7 @@ and none of it on a Russian provider yet. It needs an Apple Silicon Mac with
 macOS 13 or newer.
 
 1. Download `Iolit-<version>-macos-arm64.zip` from the
-   [latest release](https://github.com/mournami/iolit/releases/latest), unzip it
+   [latest release with a Mac archive](https://github.com/mournami/iolit/releases), unzip it
    and move **Iolit** to Applications.
 2. Open it. Apple has not notarized the app, so macOS refuses the first time:
    open System Settings → Privacy & Security and press "Open Anyway".

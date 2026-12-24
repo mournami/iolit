@@ -35,7 +35,10 @@ Iolit помогает открыть YouTube и Discord, когда прова�
 - **Масштаб** меняется вместе с окном. Текст, кнопки и значки увеличиваются пропорционально.
 - **Новый кристалл** виден в приложении и в терминале. Посмотри анимацию командой [`iolitctl preview`](#iolitctl).
 
-Здесь описана версия 0.7.0 из исходников. Перед скачиванием сверь номер на странице релиза. В сборках 0.6.x этих функций ещё нет.
+Сверяйте версию и доступные платформы на [странице релизов](https://github.com/mournami/iolit/releases).
+
+> [!IMPORTANT]
+> **macOS ARM64.** В [запуске №132](https://github.com/mournami/iolit/actions/runs/51463640239) GitHub Actions не выделил машину для сборки Mac. Если в [файлах 0.7.0](https://github.com/mournami/iolit/releases/tag/v0.7.0) ещё нет архива `macos-arm64.zip`, используйте [Iolit 0.6.4 для Mac](https://github.com/mournami/iolit/releases/tag/v0.6.4). Обновление для Mac появится после успешных проверок.
 
 ## Как поставить на Windows
 
@@ -115,7 +118,7 @@ iolit.nixosModules.default
 macOS 13 или новее.
 
 1. Скачай `Iolit-<версия>-macos-arm64.zip` из
-   [последнего релиза](https://github.com/mournami/iolit/releases/latest),
+   [последнего релиза с архивом для Mac](https://github.com/mournami/iolit/releases),
    распакуй и перетащи **Iolit** в «Программы».
 2. Открой. Приложение не заверено Apple, поэтому в первый раз macOS его не
    пустит: зайди в «Системные настройки» → «Конфиденциальность и безопасность»

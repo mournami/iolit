@@ -468,13 +468,24 @@ user data. On Windows, use the ordinary installed-apps uninstaller (it runs
 under `%ProgramData%/ZapretDesktop`.
 
 
-## Application release 0.5.1
+## Application release
 
-After pushing the release commit, wait for **Desktop build and checks** on that
-exact SHA, then run **App release** on the same ref. The release workflow requires
-green checks and the existing BUNDLE_SIGNING_KEY; it does not bypass signing or
-replace an existing versioned release. Until this work is merged, select the
-`linux` branch explicitly in the workflow dispatch UI.
+Run **App release** on `main` after **Desktop build and checks** finishes for
+the same push. The release requires successful Windows, Linux and OpenWrt jobs
+and the existing signing key. Leave notes empty to use `docs/releases/<version>.md`.
+
+- `require` is the default. The Mac job must also pass.
+- `allow-delay` includes the Mac app if it passed. Use it after confirming
+  runner capacity errors in Actions. Only a cancelled Mac job with no steps
+  qualifies. The release page explains the delay. The previous Mac manifest
+  and archive stay available in the update channel and its mirror.
+- `finish` adds the missing Mac app. Re-run the cancelled job in the original
+  push run first. Once the checks pass, dispatch on the original release tag
+  or the same main commit while its release is still latest. The job checks the tag and pending marker,
+  signs the Mac update, adds the zip and a separate checksum, and removes the
+  pending notice. It leaves the original installer and Linux assets unchanged.
+
+### Linux packaging history
 
 The public `v0.5.1` release includes `Iolit-Setup.exe`,
 `Iolit-0.5.1-linux-x86_64.tar.gz`, `Iolit-0.5.1-linux-x86_64.AppImage` and
