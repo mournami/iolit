@@ -44,6 +44,8 @@ jobs:
     needs: checks
     if: inputs.macos_mode != 'finish'
     name: Build, sign and publish the installer
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     runs-on: windows-2022
     env:
       GH_TOKEN: ${{ github.token }}
@@ -144,6 +146,7 @@ jobs:
       - name: Build router manifest signer
         run: cargo build --locked -p iolit-router --example sign_router
       - name: Sign and publish
+        id: publish
         shell: bash
         env:
           ZAPRET_BUNDLE_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }}
@@ -282,6 +285,7 @@ jobs:
           } > work/public/notes.md
           (cd work/public && gh release create "v$version" --repo "$GITHUB_REPOSITORY" --latest --target "$GITHUB_SHA" \
             --title "Iolit $version" --notes-file notes.md "${assets[@]}" SHA256SUMS)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "Published $installer and release v$version"
           # The same files for clients that cannot reach github.com. The
           # AppImage stays out: the branch would come close to GitHub's
@@ -290,6 +294,18 @@ jobs:
             "$linux_manifest" "work/app-linux/Iolit-$version-linux-x86_64.tar.gz" \
             "work/app-linux/Iolit-$version-linux-x86_64.deb" "work/app-linux/Iolit-$version-linux-x86_64.rpm" \
             work/app-macos/app-manifest-macos-arm64.json work/app-macos/Iolit-*-macos-arm64.zip
+
+  # GITHUB_TOKEN creates the public release, so a separate release event
+  # would not fire. A later mirror failure does not undo publication.
+  telegram:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.tag != '' }}
+    uses: ./.github/workflows/telegram.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      preview: false
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
 
   finish-macos:
     needs: checks

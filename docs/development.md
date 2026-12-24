@@ -485,6 +485,31 @@ and the existing signing key. Leave notes empty to use `docs/releases/<version>.
   signs the Mac update, adds the zip and a separate checksum, and removes the
   pending notice. It leaves the original installer and Linux assets unchanged.
 
+### Telegram release announcements
+
+Add `@iolitsupportbot` as an administrator of `@iolitdev` with permission to post
+messages. Save its BotFather token as the repository Actions secret
+`TELEGRAM_BOT_TOKEN`. The runner calls the Telegram Bot API directly. The
+support bot process can stay offline. Keep the token out of release notes,
+workflow inputs and version control.
+
+**App release** calls **Telegram release** after creating the public `vX.Y.Z`
+release. The post includes the changelog up to the installation section,
+any pending Mac notice and a download button. The rolling update channels and
+the `finish` job do not send posts. If the secret is missing, the workflow
+shows a warning and skips delivery.
+
+For an existing release or a missed announcement, run **Actions → Telegram
+release → Run workflow** on `main` with the tag (e.g. `v0.7.0`). Leave preview
+checked to read the post in **Summary**. Run again with preview unchecked
+to publish. There is no need to rebuild the app.
+
+Runs for the same tag are serialized. A successful send adds a hidden
+`<!-- iolitdev:telegram-message=123 -->` comment to the GitHub release body.
+Keep it when editing the notes. If Telegram times out or saving the comment
+fails, check the channel before retrying. For an existing post add the
+comment manually using the numeric ID from its link.
+
 ### Linux packaging history
 
 The public `v0.5.1` release includes `Iolit-Setup.exe`,

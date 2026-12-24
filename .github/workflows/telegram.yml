@@ -1,0 +1,48 @@
+name: Telegram release
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      preview:
+        type: boolean
+        default: true
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Тег опубликованной версии, например v0.7.0
+        type: string
+        required: true
+      preview:
+        description: Только предпросмотр в Summary, без отправки в @iolitdev
+        type: boolean
+        default: true
+
+# Record the Telegram message ID in a hidden release note after delivery.
+permissions:
+  contents: write
+
+jobs:
+  announce:
+    if: github.repository == 'mournami/iolit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: telegram-release-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/tests/test_telegram_release.py
+      - name: Announce the public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ !inputs.preview && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          PREVIEW: ${{ inputs.preview }}
+        run: python3 scripts/telegram_release.py
