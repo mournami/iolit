@@ -12,7 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("telegram_release", ROOT / "scripts/telegram_release.py")
 tg = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(tg)
+with patch.dict(os.environ, GITHUB_REPOSITORY="iolitapp/iolit"):
+    spec.loader.exec_module(tg)
 
 
 class TelegramReleaseTests(unittest.TestCase):

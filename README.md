@@ -41,9 +41,6 @@ Iolit now downloads application updates, strategies and router builds from [ioli
 
 Check the [releases page](https://github.com/iolitapp/iolit/releases) for available versions and platforms.
 
-> [!IMPORTANT]
-> **macOS ARM64.** GitHub Actions could not allocate a Mac for [build #132](https://github.com/iolitapp/iolit/actions/runs/51463640239). If the [0.7.0 release](https://github.com/iolitapp/iolit/releases/tag/v0.7.0) has no `macos-arm64.zip` yet, use [Iolit 0.6.4 for Mac](https://github.com/iolitapp/iolit/releases/tag/v0.6.4). The Mac update will follow once its checks pass.
-
 ## Install on Windows
 
 1. Download **`Iolit-Setup.exe`** from the
@@ -239,7 +236,7 @@ Routers use the strategies included in their installation package.
 
 | What you see | Code | What to do |
 | --- | --- | --- |
-| Router tab missing | | Check the desktop version. The wizard is in the 0.7.0 desktop window. The router web panel has no installer tab. |
+| Router tab missing | | Check the desktop version. The desktop app includes the wizard starting with 0.7.0. The router web panel has no installer tab. |
 | Entware login fails | | Check that Entware is running and use the SSH port and root password for Entware. |
 | Compatibility check stopped | | Expand the results. Include the model, OS version, architecture and error text in an issue. Omit passwords, panel URLs and keys. |
 | «Служба не найдена» (service not found) | `SVC-DOWN` | On Linux, check `systemctl status iolit`. On Windows, restart the computer. If that does not help, install the latest version over it and send us the report. |
