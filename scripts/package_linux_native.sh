@@ -66,6 +66,6 @@ for type in deb rpm; do
  # Tells the service which package to update itself from.
  printf '%s\n' "$type" > "$root/usr/lib/iolit/PACKAGE"
  output="outputs/Iolit-$version-linux-x86_64.$type"
- fpm -s dir -t "$type" -n iolit -v "$version" --architecture "$arch" --license GPL-3.0-only --url https://github.com/mournami/iolit --maintainer 'Iolit contributors' --description 'Iolit GUI, privileged service and nfqws2 runtime' --before-install "$stage/pre" --after-install "$stage/post" --before-remove "$stage/remove" --after-remove "$stage/removed" "$@" --force --package "$output" -C "$root" .
+ fpm -s dir -t "$type" -n iolit -v "$version" --architecture "$arch" --license GPL-3.0-only --url https://github.com/iolitapp/iolit --maintainer 'Iolit contributors' --description 'Iolit GUI, privileged service and nfqws2 runtime' --before-install "$stage/pre" --after-install "$stage/post" --before-remove "$stage/remove" --after-remove "$stage/removed" "$@" --force --package "$output" -C "$root" .
  (cd outputs && sha256sum "$(basename "$output")" > "$(basename "$output").sha256")
 done

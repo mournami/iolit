@@ -81,7 +81,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "YouTube, Discord and Telegram where they are throttled or blocked";
-    homepage = "https://github.com/mournami/iolit";
+    homepage = "https://github.com/iolitapp/iolit";
     license = lib.licenses.gpl3Only;
     platforms = [
       "x86_64-linux"

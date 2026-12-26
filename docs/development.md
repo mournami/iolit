@@ -361,9 +361,9 @@ overlaid with private tmpfs mounts in both modes. It covers all three init branc
 starts, interrupted installs, rollback, data retention and purge. The separate
 `scripts/check_linux_systemd_install.sh` needs root on a clean disposable systemd
 host. CI is configured to run that native check on Ubuntu. Its new job has not yet been run.
-A fresh native installation on EndeavourOS was verified on 2026-11-24 by
-pushmoveax: the service answered, started with bypass disabled, the systemd unit
-was enabled and pushmoveax was added to the iolit group. Native OpenRC/runit and
+A fresh EndeavourOS installation was verified on 2026-11-24. The service
+responded with bypass initially disabled, systemd enabled the unit and the
+installer added the local user to the iolit group. Native OpenRC/runit and
 the six-distribution acceptance matrix remain pending.
 
 ## Linux diagnostics
@@ -729,7 +729,7 @@ done
 ```
 
 The manual app-release workflow signs both archives from the checked push run and publishes them to the
-`router` tag of `mournami/iolit`, separate from desktop and strategy assets.
+`router` tag of `iolitapp/iolit`, separate from desktop and strategy assets.
 Upload the versioned `iolit-openwrt-<uname-arch>-<version>.tar.gz` files
 first. Then replace `router-aarch64.json` and `router-armv7l.json` last. Do
 not replace an existing version with different bytes. Test both a fresh

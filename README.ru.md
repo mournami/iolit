@@ -6,7 +6,7 @@
 
 **Для одного компьютера или всей домашней сети**
 
-[**Скачать**](https://github.com/mournami/iolit/releases/latest) · [Роутеры и ТВ](#роутеры-и-телевизоры) · [Терминал](#iolitctl) · [Помощь](#если-не-работает)
+[**Скачать**](https://github.com/iolitapp/iolit/releases/latest) · [Роутеры и ТВ](#роутеры-и-телевизоры) · [Терминал](#iolitctl) · [Помощь](#если-не-работает)
 
 [English](README.md) · Русский · [Telegram](https://t.me/iolitdev)
 
@@ -28,6 +28,10 @@ Iolit помогает открыть YouTube и Discord, когда прова�
   <img src="docs/assets/main-window.png" width="920" alt="Главная страница Iolit с переключателем обхода, проверками сервисов и быстрыми настройками">
 </p>
 
+## Что нового в 0.7.1
+
+Iolit получает обновления приложения, стратегии и сборки для роутеров из нового репозитория [iolitapp/iolit](https://github.com/iolitapp/iolit). Если старая версия не находит обновление, скачай [последнюю сборку](https://github.com/iolitapp/iolit/releases/latest) для своей системы.
+
 ## Что нового в 0.7.0
 
 - **Роутер** теперь можно проверить и настроить прямо в приложении. Если Iolit уже установлен, из этой же вкладки открывается панель управления.
@@ -35,15 +39,15 @@ Iolit помогает открыть YouTube и Discord, когда прова�
 - **Масштаб** меняется вместе с окном. Текст, кнопки и значки увеличиваются пропорционально.
 - **Новый кристалл** виден в приложении и в терминале. Посмотри анимацию командой [`iolitctl preview`](#iolitctl).
 
-Сверяйте версию и доступные платформы на [странице релизов](https://github.com/mournami/iolit/releases).
+Сверяйте версию и доступные платформы на [странице релизов](https://github.com/iolitapp/iolit/releases).
 
 > [!IMPORTANT]
-> **macOS ARM64.** В [запуске №132](https://github.com/mournami/iolit/actions/runs/51463640239) GitHub Actions не выделил машину для сборки Mac. Если в [файлах 0.7.0](https://github.com/mournami/iolit/releases/tag/v0.7.0) ещё нет архива `macos-arm64.zip`, используйте [Iolit 0.6.4 для Mac](https://github.com/mournami/iolit/releases/tag/v0.6.4). Обновление для Mac появится после успешных проверок.
+> **macOS ARM64.** В [запуске №132](https://github.com/iolitapp/iolit/actions/runs/51463640239) GitHub Actions не выделил машину для сборки Mac. Если в [файлах 0.7.0](https://github.com/iolitapp/iolit/releases/tag/v0.7.0) ещё нет архива `macos-arm64.zip`, используйте [Iolit 0.6.4 для Mac](https://github.com/iolitapp/iolit/releases/tag/v0.6.4). Обновление для Mac появится после успешных проверок.
 
 ## Как поставить на Windows
 
 1. Скачай **`Iolit-Setup.exe`** из
-   [последнего релиза](https://github.com/mournami/iolit/releases/latest).
+   [последнего релиза](https://github.com/iolitapp/iolit/releases/latest).
 2. Запусти и разреши права администратора. Установщик всё сделает сам и откроет
    программу.
 3. Нажми **«Включить обход»**. В первый раз Iolit подберёт рабочую стратегию, это
@@ -61,7 +65,7 @@ Iolit помогает открыть YouTube и Discord, когда прова�
 Iolit проверен на Arch/EndeavourOS и в CI на Ubuntu 24.04, на других
 дистрибутивах его не запускали. Нужны nftables с NFQUEUE, а для окна ещё GTK3,
 WebKitGTK 4.1 и AppIndicator. Все файлы лежат в
-[последнем релизе](https://github.com/mournami/iolit/releases/latest). Выбери удобный вариант ниже.
+[последнем релизе](https://github.com/iolitapp/iolit/releases/latest). Выбери удобный вариант ниже.
 
 **Пакет DEB или RPM** (с версии 0.5.3). Если раньше ставил из архива, сначала
 удали его командой `sudo /opt/iolit/install.sh --uninstall`. Без `--purge`
@@ -99,7 +103,7 @@ sudo sh iolit/install.sh
 **Nix.** На NixOS подключи flake и включи модуль (собирается из исходников):
 
 ```nix
-inputs.iolit.url = "github:mournami/iolit";
+inputs.iolit.url = "github:iolitapp/iolit";
 # в modules системы:
 iolit.nixosModules.default
 {
@@ -118,7 +122,7 @@ iolit.nixosModules.default
 macOS 13 или новее.
 
 1. Скачай `Iolit-<версия>-macos-arm64.zip` из
-   [последнего релиза с архивом для Mac](https://github.com/mournami/iolit/releases),
+   [последнего релиза с архивом для Mac](https://github.com/iolitapp/iolit/releases),
    распакуй и перетащи **Iolit** в «Программы».
 2. Открой. Приложение не заверено Apple, поэтому в первый раз macOS его не
    пустит: зайди в «Системные настройки» → «Конфиденциальность и безопасность»
@@ -132,7 +136,7 @@ macOS 13 или новее.
 службой и `iolitctl` (собирается из исходников):
 
 ```nix
-inputs.iolit.url = "github:mournami/iolit";
+inputs.iolit.url = "github:iolitapp/iolit";
 # в modules у darwinSystem:
 iolit.darwinModules.default
 { services.iolit.enable = true; }
@@ -251,13 +255,13 @@ iolit.darwinModules.default
 [docs/ERRORS.ru.md](docs/ERRORS.ru.md).
 
 Если ничего не помогло, сохрани отчёт («Подробности» на главной → «Сохранить
-отчёт») и приложи его к [issue](https://github.com/mournami/iolit/issues).
+отчёт») и приложи его к [issue](https://github.com/iolitapp/iolit/issues).
 
 ## Поддержка
 
 Что-то не работает, есть вопрос или идея? Напиши нам в телеграм-канал
 [@iolitdev](https://t.me/iolitdev) или создай
-[issue](https://github.com/mournami/iolit/issues). Если это поломка, приложи
+[issue](https://github.com/iolitapp/iolit/issues). Если это поломка, приложи
 файл отчёта: IP-адреса и твои домены в нём скрыты.
 
 ## Прокси для Telegram
@@ -323,9 +327,6 @@ iolit.darwinModules.default
 Обновления подписаны нашим ключом, и Iolit проверяет их встроенным ключом, даже
 если у установщика нет подписи Windows.
 
-Авторы: [mournami](https://github.com/mournami),
-[pushmoveax](https://github.com/pushmoveax).
-
 Что программа отправляет в сеть, написано в разделе
 [«Конфиденциальность»](#конфиденциальность).
 
@@ -355,8 +356,7 @@ GNU GPL версии 3, только она (`GPL-3.0-only`), см. [`LICENSE`](
 
 ## Авторы
 
-Iolit делают [mournami](https://github.com/mournami) и
-[pushmoveax](https://github.com/pushmoveax).
+Проект поддерживает [команда Iolit](https://github.com/iolitapp).
 
 Отдельное спасибо [Codex](https://openai.com/codex/) и
 [Claude Code](https://claude.com/claude-code).

@@ -7,8 +7,8 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use zapret_core::bundle::{SignedManifest, public_key, sha256_hex, signed_payload};
+use zapret_core::repository::ROUTER as CHANNEL;
 
-const CHANNEL: &str = "https://github.com/mournami/iolit/releases/download/router/";
 const FORMAT: &str = "iolit-openwrt-v1";
 
 #[derive(Serialize, Deserialize)]

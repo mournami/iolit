@@ -40,11 +40,24 @@ class TelegramReleaseTests(unittest.TestCase):
         self.assertEqual(text.count("Что нового"), 1)
         self.assertEqual(text.count("• "), 5)
         self.assertIn("<code>iolitctl preview</code>", text)
-        self.assertIn('<a href="https://github.com/mournami/iolit/', text)
+        self.assertIn('<a href="https://github.com/iolitapp/iolit/', text)
         for hidden in ["[!IMPORTANT]", "##", "Установка", "Iolit-Setup.exe", "<!--"]:
             self.assertNotIn(hidden, text)
         button = post["reply_markup"]["inline_keyboard"][0][0]
-        self.assertEqual(button["url"], "https://github.com/mournami/iolit/releases/tag/v0.7.0")
+        self.assertEqual(button["url"], "https://github.com/iolitapp/iolit/releases/tag/v0.7.0")
+
+    @patch.object(tg, "send")
+    @patch.object(tg.subprocess, "check_output")
+    def test_migration_preview(self, command, send):
+        notes = (ROOT / "docs/releases/0.7.1.md").read_text()
+        command.return_value = json.dumps(self.release | dict(tag_name="v0.7.1", body=notes))
+        self.run_job(RELEASE_TAG="v0.7.1", PREVIEW="true")
+        command.assert_called_once_with(
+            ["gh", "api", "repos/iolitapp/iolit/releases/tags/v0.7.1"], input=None)
+        send.assert_not_called()
+        summary = self.summary.read_text()
+        self.assertIn("https://github.com/iolitapp/iolit/releases/tag/v0.7.1", summary)
+        self.assertIn('<a href="https://github.com/iolitapp/iolit">', summary)
 
     def test_custom_notes_and_length(self):
         text = tg.message("v0.8.0", "Пример <test> &\n" + "💎" * 4000)["text"]

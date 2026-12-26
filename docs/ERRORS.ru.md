@@ -45,4 +45,4 @@
   с зеркал.
 
 Не помогло? Сохрани отчёт («Подробности» → «Отчёт» → «Сохранить отчёт») и
-приложи его к [issue](https://github.com/mournami/iolit/issues).
+приложи его к [issue](https://github.com/iolitapp/iolit/issues).

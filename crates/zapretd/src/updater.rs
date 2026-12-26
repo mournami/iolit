@@ -30,11 +30,7 @@ use zapret_core::{
 /// same signed files on the `mirror-bundle2` branch through two other hosts,
 /// for networks where github.com does not answer. `bundle2` carries Flowseal
 /// 2.x (winws2); `bundle` keeps Flowseal 1.x for 0.4.x copies.
-pub const DEFAULT_SOURCES: [&str; 3] = [
-    "https://github.com/mournami/iolit/releases/download/bundle2/",
-    "https://raw.githubusercontent.com/mournami/iolit/mirror-bundle2/",
-    "https://cdn.jsdelivr.net/gh/mournami/iolit@mirror-bundle2/",
-];
+pub use zapret_core::repository::BUNDLES as DEFAULT_SOURCES;
 /// The signed manifest of `platform`'s bundle: Windows keeps the name older
 /// copies read.
 pub fn manifest_name(platform: &str) -> String {
