@@ -33,10 +33,7 @@ use zapret_core::{
 /// raw.githubusercontent.com. jsDelivr is not used here: it serves the
 /// manifest but answers 403 for the installer (checked 2026-11-17). The
 /// mirror has no AppImage; files are tried from every source.
-pub const DEFAULT_SOURCES: [&str; 2] = [
-    "https://github.com/mournami/iolit/releases/download/app/",
-    "https://raw.githubusercontent.com/mournami/iolit/mirror-app/",
-];
+pub use zapret_core::repository::APP as DEFAULT_SOURCES;
 pub const DIR: &str = "updates";
 const INSTALLER: &str = "Iolit-Setup.exe";
 /// The name versions up to 0.2.6 downloaded to; cleared with the rest.

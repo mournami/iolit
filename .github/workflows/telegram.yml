@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   announce:
-    if: github.repository == 'mournami/iolit' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1450549639' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:

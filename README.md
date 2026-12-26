@@ -6,7 +6,7 @@
 
 **For one computer or your home network**
 
-[**Download**](https://github.com/mournami/iolit/releases/latest) · [Routers and TV](#routers-and-tvs) · [Terminal](#iolitctl) · [Help](#troubleshooting)
+[**Download**](https://github.com/iolitapp/iolit/releases/latest) · [Routers and TV](#routers-and-tvs) · [Terminal](#iolitctl) · [Help](#troubleshooting)
 
 English · [Русский](README.ru.md) · [Telegram](https://t.me/iolitdev)
 
@@ -28,6 +28,10 @@ its own optional [local proxy](#telegram-proxy). The interface is in Russian.
   <img src="docs/assets/main-window.png" width="920" alt="Iolit home screen with the bypass switch, service checks and quick settings">
 </p>
 
+## What's new in 0.7.1
+
+Iolit now downloads application updates, strategies and router builds from [iolitapp/iolit](https://github.com/iolitapp/iolit). If an older version cannot find the update, download the [latest installer](https://github.com/iolitapp/iolit/releases/latest) for your platform.
+
 ## What's new in 0.7.0
 
 - **Router setup** is part of the desktop app. Check compatibility, install Iolit or open the control panel of an existing installation.
@@ -35,15 +39,12 @@ its own optional [local proxy](#telegram-proxy). The interface is in Russian.
 - **Window scaling** keeps text, buttons and icons in proportion as you enlarge the window.
 - **The new crystal** appears in the app and in the terminal. Run [`iolitctl preview`](#iolitctl) to see it animate.
 
-Check the [releases page](https://github.com/mournami/iolit/releases) for available versions and platforms.
-
-> [!IMPORTANT]
-> **macOS ARM64.** GitHub Actions could not allocate a Mac for [build #132](https://github.com/mournami/iolit/actions/runs/51463640239). If the [0.7.0 release](https://github.com/mournami/iolit/releases/tag/v0.7.0) has no `macos-arm64.zip` yet, use [Iolit 0.6.4 for Mac](https://github.com/mournami/iolit/releases/tag/v0.6.4). The Mac update will follow once its checks pass.
+Check the [releases page](https://github.com/iolitapp/iolit/releases) for available versions and platforms.
 
 ## Install on Windows
 
 1. Download **`Iolit-Setup.exe`** from the
-   [latest release](https://github.com/mournami/iolit/releases/latest).
+   [latest release](https://github.com/iolitapp/iolit/releases/latest).
 2. Run it and allow the administrator prompt. The installer does the rest and
    opens the app.
 3. Press **«Включить обход»** (turn on). The first time, Iolit finds a working
@@ -61,7 +62,7 @@ The bypass stays off until you turn it on. The interface is in Russian.
 Iolit on Linux has been tried on Arch/EndeavourOS and on Ubuntu 24.04 in CI;
 other distributions are not verified. It needs nftables with NFQUEUE, and the
 window also needs GTK3, WebKitGTK 4.1 and AppIndicator. All files are in the
-[latest release](https://github.com/mournami/iolit/releases/latest). Choose an option below.
+[latest release](https://github.com/iolitapp/iolit/releases/latest). Choose an option below.
 
 **DEB or RPM package** (since 0.5.3). If you used the archive before, remove it
 first with `sudo /opt/iolit/install.sh --uninstall`; without `--purge` your
@@ -99,7 +100,7 @@ may not start on systems with an older glibc.
 **Nix.** On NixOS add the flake and enable the module (built from source):
 
 ```nix
-inputs.iolit.url = "github:mournami/iolit";
+inputs.iolit.url = "github:iolitapp/iolit";
 # in the system's modules:
 iolit.nixosModules.default
 {
@@ -118,7 +119,7 @@ and none of it on a Russian provider yet. It needs an Apple Silicon Mac with
 macOS 13 or newer.
 
 1. Download `Iolit-<version>-macos-arm64.zip` from the
-   [latest release with a Mac archive](https://github.com/mournami/iolit/releases), unzip it
+   [latest release with a Mac archive](https://github.com/iolitapp/iolit/releases), unzip it
    and move **Iolit** to Applications.
 2. Open it. Apple has not notarized the app, so macOS refuses the first time:
    open System Settings → Privacy & Security and press "Open Anyway".
@@ -132,7 +133,7 @@ Later versions install when you press «Обновить». To remove the servic
 the service and `iolitctl` (built from source):
 
 ```nix
-inputs.iolit.url = "github:mournami/iolit";
+inputs.iolit.url = "github:iolitapp/iolit";
 # in darwinSystem's modules:
 iolit.darwinModules.default
 { services.iolit.enable = true; }
@@ -235,7 +236,7 @@ Routers use the strategies included in their installation package.
 
 | What you see | Code | What to do |
 | --- | --- | --- |
-| Router tab missing | | Check the desktop version. The wizard is in the 0.7.0 desktop window. The router web panel has no installer tab. |
+| Router tab missing | | Check the desktop version. The desktop app includes the wizard starting with 0.7.0. The router web panel has no installer tab. |
 | Entware login fails | | Check that Entware is running and use the SSH port and root password for Entware. |
 | Compatibility check stopped | | Expand the results. Include the model, OS version, architecture and error text in an issue. Omit passwords, panel URLs and keys. |
 | «Служба не найдена» (service not found) | `SVC-DOWN` | On Linux, check `systemctl status iolit`. On Windows, restart the computer. If that does not help, install the latest version over it and send us the report. |
@@ -251,13 +252,13 @@ Every code the app can show, with what to do, is in [docs/ERRORS.md](docs/ERRORS
 
 If nothing here helped, save the report («Подробности» on the main page →
 «Сохранить отчёт») and attach it to an
-[issue](https://github.com/mournami/iolit/issues).
+[issue](https://github.com/iolitapp/iolit/issues).
 
 ## Support
 
 Something does not work, or you have a question or an idea? Write to us in the
 Telegram channel [@iolitdev](https://t.me/iolitdev) or open an
-[issue](https://github.com/mournami/iolit/issues). For a bug, attach the report
+[issue](https://github.com/iolitapp/iolit/issues). For a bug, attach the report
 file: it hides your IP addresses and domains.
 
 ## Telegram proxy
@@ -323,9 +324,6 @@ once more people use it.
 Updates inside the app are signed with our own key and checked against a key
 built into the app, even though the installer itself has no Windows signature.
 
-Authors: [mournami](https://github.com/mournami),
-[pushmoveax](https://github.com/pushmoveax).
-
 What the app sends over the network is described in the
 [privacy policy](#privacy-policy).
 
@@ -355,8 +353,7 @@ keep their MIT terms.
 
 ## Maintainers
 
-Iolit is made by [mournami](https://github.com/mournami) and
-[pushmoveax](https://github.com/pushmoveax).
+Maintained by the [Iolit Team](https://github.com/iolitapp).
 
 Also, special thanks to [Codex](https://openai.com/codex/) and
 [Claude Code](https://claude.com/claude-code).

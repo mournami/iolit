@@ -103,7 +103,7 @@ pub fn page() -> String {
         out.push(escape(&format!("{} {}", info.meaning, info.action)));
     }
     out.push(".SH СМ. ТАКЖЕ".into());
-    out.push("https://github.com/mournami/iolit".into());
+    out.push(zapret_core::repository::HOME.into());
     out.join("\n") + "\n"
 }
 

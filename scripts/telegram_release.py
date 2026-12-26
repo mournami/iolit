@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-REPO = "mournami/iolit"
+REPO = os.environ.get("GITHUB_REPOSITORY", "iolitapp/iolit")
 CHANNEL = "@iolitdev"
 MARKER = re.compile(r"<!-- iolitdev:telegram-message=(\d+) -->")
 PENDING = re.compile(r"<!-- macos-pending -->.*?<!-- /macos-pending -->", re.S)

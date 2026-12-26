@@ -381,7 +381,10 @@ pub fn overview(theme: &Theme, columns: usize) -> Vec<String> {
         "  {}",
         t.paint(
             Role::Dim,
-            "Коды ошибок: iolitctl explain · https://github.com/mournami/iolit"
+            &format!(
+                "Коды ошибок: iolitctl explain · {}",
+                zapret_core::repository::HOME
+            )
         )
     ));
     out.push(String::new());
